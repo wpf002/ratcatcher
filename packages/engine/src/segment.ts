@@ -3,6 +3,7 @@ import { ColumnDecoder, ColumnEncoder, type Op, tester } from "./columns.ts";
 import { expand, type Level, probeSize, squeeze, StreamReader, StreamWriter } from "./streams.ts";
 import { assignColumns, buildTemplates, decodeTemplate, encodeTemplate, type Template } from "./templates.ts";
 import { foldAscii, type Token, tokenize, WORD } from "./tokenize.ts";
+import { buildUuidPool } from "./uuid-pool.ts";
 
 const PLAIN = 0;
 const STRUCTURED = 1;
@@ -88,7 +89,7 @@ function encodeStructured(raw: Buffer, level: Level): Buffer {
   head.uint(templates.length);
   head.str(templates.map(encodeTemplate).join("\n"));
   head.uint(streams.add(toPlanes(Float64Array.from(ids))));
-  const enc = new ColumnEncoder(head, streams);
+  const enc = new ColumnEncoder(head, streams, buildUuidPool(templates, slots, values));
   for (let c = 0; c < values.length; c++) enc.add(values[c], users[c]);
   const body = streams.finish(head);
   return wrap(STRUCTURED, head.done(), body, level);

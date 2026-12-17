@@ -32,8 +32,16 @@ export function naive(raw: Buffer, phrase: string, ignoreCase = false): number[]
 }
 
 /** Random log text built to hit awkward paths: padding, huge numbers, control bytes, rare shapes. */
+/** Lowercase UUID; `letters` biases toward pieces with no digit, which the engine must still treat as values. */
+export function uuid(r: (n: number) => number, letters = false): string {
+  const digits = letters ? "abcdef" : "0123456789abcdef";
+  const piece = (n: number) => Array.from({ length: n }, () => digits[r(digits.length)]).join("");
+  return [piece(8), piece(4), piece(4), piece(4), piece(12)].join("-");
+}
+
 export function randomLog(r: (n: number) => number, lines: number): Buffer {
   const pick = <T>(xs: T[]) => xs[r(xs.length)];
+  const ids = Array.from({ length: 1 + r(6) }, (_, k) => uuid(r, k === 0));
   const users = ["root", "Alice", "bob", "Zo\xc3\xab", "svc7", "a", "deadbeef", "x1"];
   const value = () =>
     pick([
@@ -43,6 +51,9 @@ export function randomLog(r: (n: number) => number, lines: number): Buffer {
       () => "9".repeat(1 + r(20)),
       () => "0".repeat(1 + r(4)),
       () => r(2 ** 31).toString(16),
+      () => pick(ids),
+      () => pick(ids).toUpperCase(),
+      () => r(2 ** 31).toString(16).padStart(8, "0"),
       () => pick(users),
       () => pick(["", " ", "::", "\t", "\r", "\x11", "\x12", "\x12" + "0", "\x11" + "1", "\xff\xfe"]),
     ])();

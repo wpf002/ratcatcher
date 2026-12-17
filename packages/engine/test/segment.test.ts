@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ArchiveError } from "../src/bytes.ts";
 import { encodeSegment, Segment } from "../src/segment.ts";
-import { naive, randomLog, rng, seal } from "./helpers.ts";
+import { naive, randomLog, rng, seal, uuid } from "./helpers.ts";
 
 const b = (s: string) => Buffer.from(s, "latin1");
 
@@ -87,4 +87,30 @@ test("a search that can't match opens only the index", () => {
   const { count, opened } = seg.search({ text: "level=FATAL", ignoreCase: false });
   assert.equal(count, 0);
   assert.ok(opened < raw.length / 20, `opened ${opened} of ${raw.length}`);
+});
+
+test("UUIDs shared across patterns are stored once and stay searchable", () => {
+  const r = rng(7);
+  const ids = Array.from({ length: 400 }, (_, i) => uuid(r, i % 50 === 0));
+  const shapes = [
+    (id: string) => `INFO nova.compute [instance: ${id}] Took ${r(90)}.${r(99)} seconds to spawn`,
+    (id: string) => `INFO nova.virt [instance: ${id}] VM Started (Lifecycle Event)`,
+    (id: string) => `WARN nova.network req-${id} retry ${r(9)}`,
+  ];
+  const lines = Array.from({ length: 6000 }, (_, i) => shapes[i % 3](ids[r(ids.length)]));
+  const raw = b(lines.join("\n"));
+  const data = encodeSegment(raw, "default", "structured");
+  const seg = new Segment(data, raw.length);
+  assert.ok(seg.decode().equals(raw));
+  // The floor is one 16-byte copy of each UUID plus a log2(400)-bit pick per line. A copy per
+  // pattern, as before sharing, adds another 2 * 400 * 16 bytes on top.
+  const floor = ids.length * 16 + (lines.length * Math.log2(ids.length)) / 8;
+  const without = encodeSegment(b(lines.map((l) => l.replace(/[0-9a-f-]{36}/, "U")).join("\n")), "default", "structured");
+  assert.ok(data.length - without.length < floor * 1.2, `UUIDs cost ${data.length - without.length} bytes`);
+  for (const phrase of [ids[3], ids[0].slice(9, 18), `[instance: ${ids[50]}]`, ids[7].toUpperCase().slice(0, 13)]) {
+    for (const ignoreCase of [false, true]) {
+      const got = new Segment(data, raw.length).search({ text: phrase, ignoreCase }).lines;
+      assert.deepEqual(got, naive(raw, phrase, ignoreCase), phrase);
+    }
+  }
 });

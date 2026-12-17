@@ -51,8 +51,27 @@ export function decodeTemplate(s: string): Template {
   return parts;
 }
 
-/** First guess: any word containing a digit is a value, everything else is fixed. */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Character ranges of UUIDs in the line. A UUID piece can be all letters ("dfab"), and without
+ * this check it would count as fixed text and split one pattern into thousands of rare ones.
+ */
+function uuidSpans(line: string): number[] {
+  if (!line.includes("-")) return [];
+  const spans: number[] = [];
+  for (const m of line.matchAll(UUID)) spans.push(m.index, m.index + m[0].length);
+  return spans;
+}
+
+function inSpans(spans: number[], at: number): boolean {
+  for (let i = 0; i < spans.length; i += 2) if (at >= spans[i] && at < spans[i + 1]) return true;
+  return false;
+}
+
+/** First guess: any word containing a digit, or inside a UUID, is a value. Everything else is fixed. */
 function skeleton(line: string): string | null {
+  const spans = uuidSpans(line);
   let key = "";
   let i = 0;
   let copied = 0;
@@ -66,7 +85,7 @@ function skeleton(line: string): string | null {
       if (c >= 48 && c <= 57) digit = true;
     } while (i < line.length && WORD[line.charCodeAt(i)] === kind);
     if (++tokens > MAX_TOKENS) return null;
-    if (digit) {
+    if (digit || (kind === 1 && inSpans(spans, start))) {
       key += line.slice(copied, start) + SLOT;
       copied = i;
     }
@@ -76,7 +95,14 @@ function skeleton(line: string): string | null {
 
 /** Skeletons are keyed on raw text, so a line that itself contains \x11 needs care. */
 function skeletonParts(line: string): Part[] {
-  return tokenize(line).map((t) => ({ word: t.word, text: t.word && hasDigit(t.text) ? null : t.text }));
+  const spans = uuidSpans(line);
+  let at = 0;
+  return tokenize(line).map((t) => {
+    const start = at;
+    at += t.text.length;
+    const value = t.word && (hasDigit(t.text) || inSpans(spans, start));
+    return { word: t.word, text: value ? null : t.text };
+  });
 }
 
 /**

@@ -38,14 +38,14 @@ Real production logs from [LogHub](https://zenodo.org/records/8196385), uploaded
 
 | File | Raw | Ratcatcher | gzip -9 | zstd -19 | vs zstd -19 | Pack | gzip time | Weissman |
 |---|---|---|---|---|---|---|---|---|
-| SSH.log | 73.4 MB | 88x | 16.9x | 24.6x | 3.6x smaller | 3.0 s | 4.2 s | 5.45 |
-| HealthApp.log | 23.5 MB | 55x | 11.0x | 16.4x | 3.3x smaller | 1.1 s | 1.0 s | 4.89 |
-| Zookeeper.log | 10.4 MB | 136x | 26.0x | 39.0x | 3.5x smaller | 0.38 s | 0.16 s | 4.50 |
-| openstack_normal2.log | 40.5 MB | 22x | 12.9x | 16.7x | 1.3x smaller | 1.6 s | 1.9 s | 1.71 |
-| Apache.log | 5.1 MB | 52x | 21.4x | 28.8x | 1.8x smaller | 0.35 s | 0.05 s | 1.65 |
-| All five | 153 MB | 46x | 14.9x | 21.0x | 2.2x smaller | 6.4 s | 7.2 s | 3.15 |
+| SSH.log | 73.4 MB | 88x | 16.9x | 24.6x | 3.6x smaller | 3.1 s | 4.9 s | 5.52 |
+| HealthApp.log | 23.5 MB | 55x | 11.0x | 16.4x | 3.3x smaller | 1.4 s | 1.0 s | 4.77 |
+| Zookeeper.log | 10.4 MB | 136x | 26.0x | 39.0x | 3.5x smaller | 0.47 s | 0.15 s | 4.29 |
+| openstack_normal2.log | 40.5 MB | 30x | 12.9x | 16.7x | 1.8x smaller | 1.8 s | 2.3 s | 2.39 |
+| Apache.log | 5.1 MB | 52x | 21.4x | 28.8x | 1.8x smaller | 0.31 s | 0.05 s | 1.62 |
+| All five | 153 MB | 55x | 14.9x | 21.0x | 2.6x smaller | 7.1 s | 8.4 s | 3.75 |
 
-Pied Piper's on-screen score was 5.2. SSH.log beats it. OpenStack and Apache score lowest: OpenStack lines carry random request and instance UUIDs, and gzip finishes the 5 MB Apache file in 54 ms, so the time term punishes any slower compressor on small files. A search for `POSSIBLE BREAK-IN ATTEMPT` across all five read 0.8% of the bytes and answered in 77 ms.
+Pied Piper's on-screen score was 5.2. SSH.log beats it. OpenStack lines carry 186,000 random UUIDs, 60,000 of them distinct. Each block keeps one shared list of the UUIDs it holds, stored as packed hex, and every pattern points into it. That took OpenStack from 22x to 30x. The UUIDs still cost about 1 MB of its 1.36 MB archive, against an entropy floor of 0.92 MB. Apache scores lowest because gzip finishes the 5 MB Apache file in 54 ms, so the time term punishes any slower compressor on small files. A search for `POSSIBLE BREAK-IN ATTEMPT` across all five read 0.8% of the bytes and answered in 77 ms.
 
 ## Where Ratcatcher fits
 

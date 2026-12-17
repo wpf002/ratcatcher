@@ -1,5 +1,6 @@
 import { ArchiveError, ByteReader, ByteWriter, fromPlanes, toPlanes } from "./bytes.ts";
 import { probeSize, StreamReader, StreamWriter } from "./streams.ts";
+import { HEAD_WIDTH, type PoolLink, UUID_DIGITS, type UuidPool } from "./uuid-pool.ts";
 
 const CONST = 0;
 const INT = 1;
@@ -8,6 +9,21 @@ const TEXT = 3;
 const DICT = 4;
 const SAME = 5;
 const MAPPED = 6;
+/** TEXT, DICT and MAPPED again, with values stored as packed hex digits instead of text. */
+const HEX_TEXT = 7;
+const HEX_DICT = 8;
+const HEX_MAPPED = 9;
+/** Pooled UUIDs: the root column carries the block's UUID list, heads index it, slices read from it. */
+const POOL_ROOT = 10;
+const POOL_HEAD = 11;
+const SLICE = 12;
+const POOL_SPEC = UUID_DIGITS << 1;
+
+/** Longest value packed as hex. Longer runs are rare and gain nothing over text. */
+const MAX_HEX_WIDTH = 64;
+const HEX_LOWER = /^[0-9a-f]+$/;
+const HEX_UPPER = /^[0-9A-F]+$/;
+const HEX_DIGITS = { lower: "0123456789abcdef", upper: "0123456789ABCDEF" } as const;
 
 const CANONICAL = /^(?:0|[1-9][0-9]{0,14})$/;
 const PADDED = /^[0-9]{1,15}$/;
@@ -22,6 +38,59 @@ function classMask(s: string): number {
     m |= c >= 48 && c <= 57 ? 1 : c >= 97 && c <= 122 ? 2 : c >= 65 && c <= 90 ? 4 : 8;
   }
   return m;
+}
+
+/**
+ * When every value is hex of one width and one letter case, returns (width << 1) | upper, else 0.
+ * Random IDs are hex, and as text each digit spends a byte on four bits of information.
+ */
+function hexSpec(values: string[]): number {
+  const width = values[0]?.length ?? 0;
+  if (width === 0 || width > MAX_HEX_WIDTH) return 0;
+  let lower = true;
+  let upper = true;
+  for (const v of values) {
+    if (v.length !== width) return 0;
+    if (lower && !HEX_LOWER.test(v)) lower = false;
+    if (upper && !HEX_UPPER.test(v)) upper = false;
+    if (!lower && !upper) return 0;
+  }
+  return (width << 1) | (lower ? 0 : 1);
+}
+
+function hexWidth(spec: number): number {
+  return spec >> 1;
+}
+
+export function packHex(values: string[], spec: number): Buffer {
+  const width = hexWidth(spec);
+  const per = (width + 1) >> 1;
+  const out = Buffer.alloc(per * values.length);
+  values.forEach((v, row) => {
+    for (let i = 0; i < width; i++) {
+      const c = v.charCodeAt(i);
+      const nibble = c <= 57 ? c - 48 : (c | 32) - 87;
+      out[row * per + (i >> 1)] |= i & 1 ? nibble : nibble << 4;
+    }
+  });
+  return out;
+}
+
+export function unpackHex(buf: Buffer, n: number, spec: number): string[] {
+  const width = hexWidth(spec);
+  const per = (width + 1) >> 1;
+  if (width === 0 || width > MAX_HEX_WIDTH || buf.length !== per * n) throw new ArchiveError("Damaged hex column");
+  const digits = spec & 1 ? HEX_DIGITS.upper : HEX_DIGITS.lower;
+  const out = new Array<string>(n);
+  for (let row = 0; row < n; row++) {
+    let v = "";
+    for (let i = 0; i < width; i++) {
+      const byte = buf[row * per + (i >> 1)];
+      v += digits[i & 1 ? byte & 15 : byte >> 4];
+    }
+    out[row] = v;
+  }
+  return out;
 }
 
 export type Op = "exact" | "prefix" | "suffix" | "contains";
@@ -45,6 +114,12 @@ function statsOf(values: string[]): Stats {
   return { min, max, mask };
 }
 
+function writeStats(head: ByteWriter, stats: Stats): void {
+  head.uint(stats.min);
+  head.uint(stats.max - stats.min);
+  head.byte(stats.mask);
+}
+
 interface DictInfo {
   col: number;
   ids: Uint32Array;
@@ -56,16 +131,47 @@ export class ColumnEncoder {
   private head: ByteWriter;
   private streams: StreamWriter;
   private next = 0;
+  private pool: UuidPool | null;
+  private poolRoot = -1;
 
-  constructor(head: ByteWriter, streams: StreamWriter) {
+  constructor(head: ByteWriter, streams: StreamWriter, pool: UuidPool | null = null) {
     this.head = head;
     this.streams = streams;
+    this.pool = pool;
+  }
+
+  private addPooled(col: number, values: string[], link: PoolLink, pool: UuidPool): void {
+    const { head, streams } = this;
+    if (link.kind === "slice") {
+      head.byte(SLICE);
+      head.uint(link.head);
+      head.uint(link.offset);
+      head.uint(link.width);
+      writeStats(head, statsOf(values));
+      return;
+    }
+    if (this.poolRoot < 0) {
+      this.poolRoot = col;
+      head.byte(POOL_ROOT);
+      head.uint(pool.values.length);
+      head.uint(streams.add(packHex(pool.values, POOL_SPEC)));
+    } else {
+      head.byte(POOL_HEAD);
+      head.uint(this.poolRoot);
+    }
+    writeStats(head, statsOf(values));
+    head.uint(streams.add(toPlanes(Float64Array.from(link.ids))));
   }
 
   /** `users` is the list of templates feeding this column. Columns with equal users line up row for row. */
   add(values: string[], users: number[]): void {
     const { head, streams } = this;
     const col = this.next++;
+    const link = this.pool?.links.get(col);
+    if (link && this.pool) {
+      this.addPooled(col, values, link, this.pool);
+      return;
+    }
     const n = values.length;
 
     const ids = new Uint32Array(n);
@@ -96,14 +202,16 @@ export class ColumnEncoder {
     if (!twin) group.same.set(sketch, { col, values });
 
     const stats = statsOf(values);
-    const writeStats = () => {
-      head.uint(stats.min);
-      head.uint(stats.max - stats.min);
-      head.byte(stats.mask);
-    };
+    const writeColumnStats = () => writeStats(head, stats);
 
     const small = dict.size <= 65536 && dict.size * 2 <= n;
-    const words = small ? latin([...dict.keys()].join("\n")) : null;
+    const wordList = small ? [...dict.keys()] : [];
+    const wordHex = small ? hexSpec(wordList) : 0;
+    const words = small ? (wordHex ? packHex(wordList, wordHex) : latin(wordList.join("\n"))) : null;
+    const writeWordsTag = (plainTag: number, hexTag: number) => {
+      head.byte(wordHex ? hexTag : plainTag);
+      if (wordHex) head.uint(wordHex);
+    };
     if (small) {
       // If an earlier column already decides this one, store only the lookup table.
       for (const d of group.dicts) {
@@ -119,10 +227,10 @@ export class ColumnEncoder {
           }
         }
         if (!ok) continue;
-        head.byte(MAPPED);
+        writeWordsTag(MAPPED, HEX_MAPPED);
         head.uint(d.col);
         head.uint(dict.size);
-        writeStats();
+        writeColumnStats();
         head.uint(streams.add(words!));
         head.uint(streams.add(toPlanes(map)));
         return;
@@ -137,9 +245,19 @@ export class ColumnEncoder {
     const text = latin(values.join("\n"));
     consider(probeSize(text), () => {
       head.byte(TEXT);
-      writeStats();
+      writeColumnStats();
       head.uint(streams.add(text));
     });
+    const textHex = hexSpec(values);
+    if (textHex) {
+      const packed = packHex(values, textHex);
+      consider(probeSize(packed), () => {
+        head.byte(HEX_TEXT);
+        head.uint(textHex);
+        writeColumnStats();
+        head.uint(streams.add(packed));
+      });
+    }
 
     const canonical = values.every((v) => CANONICAL.test(v));
     const pad = !canonical && stats.min === stats.max && values.every((v) => PADDED.test(v)) ? stats.min : 0;
@@ -174,9 +292,9 @@ export class ColumnEncoder {
     if (small) {
       const idBuf = toPlanes(Float64Array.from(ids));
       consider(probeSize(words!) + probeSize(idBuf), () => {
-        head.byte(DICT);
+        writeWordsTag(DICT, HEX_DICT);
         head.uint(dict.size);
-        writeStats();
+        writeColumnStats();
         head.uint(streams.add(words!));
         head.uint(streams.add(idBuf));
       });
@@ -217,6 +335,10 @@ interface Desc {
   lo: number;
   hi: number;
   stats: Stats | null;
+  /** Hex spec for the packed types, 0 for text. */
+  hex: number;
+  /** For pooled heads, the column that carries the UUID list. */
+  root: number;
   a: number;
   b: number;
 }
@@ -243,7 +365,7 @@ export class ColumnDecoder {
   /** Reads the column notes. Row counts aren't known until `attach`. */
   constructor(head: ByteReader, count: number) {
     for (let c = 0; c < count; c++) {
-      const d: Desc = { type: head.byte(), value: "", ref: -1, card: 0, pad: 0, lo: 0, hi: 0, stats: null, a: 0, b: 0 };
+      const d: Desc = { type: head.byte(), value: "", ref: -1, card: 0, pad: 0, lo: 0, hi: 0, stats: null, hex: 0, root: -1, a: 0, b: 0 };
       const readStats = () => {
         const min = head.uint();
         d.stats = { min, max: min + head.uint(), mask: head.byte() };
@@ -267,12 +389,42 @@ export class ColumnDecoder {
           d.hi = d.lo + head.uint();
           d.a = head.uint();
           break;
+        case POOL_ROOT:
+          d.card = head.uint();
+          d.b = head.uint();
+          readStats();
+          d.a = head.uint();
+          break;
+        case POOL_HEAD:
+          d.root = head.uint();
+          if (d.root >= c || this.descs[d.root].type !== POOL_ROOT) throw new ArchiveError("Damaged column reference");
+          readStats();
+          d.a = head.uint();
+          break;
+        case SLICE: {
+          readRef();
+          const base = this.descs[d.ref].type;
+          d.lo = head.uint();
+          d.hi = head.uint();
+          if ((base !== POOL_ROOT && base !== POOL_HEAD) || d.lo + d.hi > UUID_DIGITS) throw new ArchiveError("Damaged column reference");
+          readStats();
+          break;
+        }
+        case HEX_TEXT:
+          d.hex = head.uint();
+        // falls through
         case TEXT:
           readStats();
           d.a = head.uint();
           break;
+        case HEX_MAPPED:
+          d.hex = head.uint();
+        // falls through
         case MAPPED:
           readRef();
+        // falls through
+        case HEX_DICT:
+          if (d.type === HEX_DICT) d.hex = head.uint();
         // falls through
         case DICT:
           d.card = head.uint();
@@ -292,7 +444,7 @@ export class ColumnDecoder {
     this.rows = rows;
     this.descs.forEach((d, c) => {
       if (d.ref >= 0 && rows[d.ref] !== rows[c]) throw new ArchiveError("Damaged column reference");
-      if (d.card > rows[c]) throw new ArchiveError("Damaged dictionary size");
+      if (d.type !== POOL_ROOT && d.card > rows[c]) throw new ArchiveError("Damaged dictionary size");
     });
   }
 
@@ -318,7 +470,7 @@ export class ColumnDecoder {
     if (known) return known;
     const d = this.descs[col];
     let ids: Float64Array;
-    if (d.type === DICT) ids = fromPlanes(this.streams.get(d.b), this.rows[col]);
+    if (d.type === DICT || d.type === HEX_DICT) ids = fromPlanes(this.streams.get(d.b), this.rows[col]);
     else {
       const c = this.get(col);
       const seen = new Map<string, number>();
@@ -334,6 +486,48 @@ export class ColumnDecoder {
     return ids;
   }
 
+  private pools = new Map<number, string[]>();
+  private uuids = new Map<number, (row: number) => string>();
+
+  /** The block's UUID list, carried by the root column. */
+  private poolOf(root: number): string[] {
+    let pool = this.pools.get(root);
+    if (!pool) {
+      const d = this.descs[root];
+      this.pools.set(root, (pool = unpackHex(this.streams.get(d.b), d.card, POOL_SPEC)));
+    }
+    return pool;
+  }
+
+  /** Each row's full UUID, for a pooled head column. */
+  private uuidOf(col: number): (row: number) => string {
+    let lookup = this.uuids.get(col);
+    if (lookup) return lookup;
+    const d = this.descs[col];
+    const pool = this.poolOf(d.type === POOL_ROOT ? col : d.root);
+    const ids = fromPlanes(this.streams.get(d.a), this.rows[col]);
+    for (const id of ids) if (!(id < pool.length)) throw new ArchiveError("Damaged UUID column");
+    lookup = (row) => pool[ids[row]];
+    this.uuids.set(col, lookup);
+    return lookup;
+  }
+
+  private derived(n: number, get: (row: number) => string): Column {
+    return {
+      rows: n,
+      get,
+      match: (op, text, fold) => {
+        const t = tester(op, text, fold);
+        return rowsWhere(n, (i) => t(get(i)));
+      },
+    };
+  }
+
+  private listOf(d: Desc, stream: number, n: number): string[] {
+    const buf = this.streams.get(stream);
+    return d.hex ? unpackHex(buf, n, d.hex) : splitText(buf, n);
+  }
+
   get(col: number): Column {
     let c = this.open.get(col);
     if (!c) this.open.set(col, (c = this.load(col)));
@@ -346,14 +540,25 @@ export class ColumnDecoder {
     switch (d.type) {
       case SAME:
         return this.get(d.ref);
+      case POOL_ROOT:
+      case POOL_HEAD: {
+        const uuid = this.uuidOf(col);
+        return this.derived(n, (i) => uuid(i).slice(0, HEAD_WIDTH));
+      }
+      case SLICE: {
+        const uuid = this.uuidOf(d.ref);
+        const end = d.lo + d.hi;
+        return this.derived(n, (i) => uuid(i).slice(d.lo, end));
+      }
       case CONST:
         return {
           rows: n,
           get: () => d.value,
           match: (op, text, fold) => (tester(op, text, fold)(d.value) ? Array.from({ length: n }, (_, i) => i) : []),
         };
-      case TEXT: {
-        const vals = splitText(this.streams.get(d.a), n);
+      case TEXT:
+      case HEX_TEXT: {
+        const vals = this.listOf(d, d.a, n);
         return {
           rows: n,
           get: (i) => vals[i],
@@ -390,9 +595,9 @@ export class ColumnDecoder {
         };
       }
       default: {
-        const words = splitText(this.streams.get(d.a), d.card);
+        const words = this.listOf(d, d.a, d.card);
         let ids: Float64Array;
-        if (d.type === DICT) ids = this.idsOf(col);
+        if (d.type === DICT || d.type === HEX_DICT) ids = this.idsOf(col);
         else {
           const parent = this.idsOf(d.ref);
           const table = this.streams.get(d.b);
