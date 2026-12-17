@@ -38,9 +38,26 @@ const NAV_ITEMS: { href: string; label: string; icon: ReactNode; matches: (path:
       </svg>
     ),
   },
+  {
+    href: "/settings",
+    label: "Settings",
+    matches: (path) => path.startsWith("/settings"),
+    icon: (
+      <svg {...ICON_PROPS}>
+        <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" {...STROKE} />
+        <circle cx="10" cy="4.5" r="1.5" {...STROKE} />
+        <circle cx="6" cy="11.5" r="1.5" {...STROKE} />
+      </svg>
+    ),
+  },
 ];
 
-export function Sidebar({ archives }: { archives: SidebarArchive[] }) {
+export interface SidebarAccount {
+  name: string;
+  email: string;
+}
+
+export function Sidebar({ archives, account }: { archives: SidebarArchive[]; account: SidebarAccount | null }) {
   const pathname = usePathname();
   return (
     <aside className={styles.sidebar}>
@@ -93,6 +110,16 @@ export function Sidebar({ archives }: { archives: SidebarArchive[] }) {
             })}
           </ul>
         </section>
+      )}
+      {account && (
+        <footer className={styles.account}>
+          <span className={styles.accountName} title={account.email}>
+            {account.name}
+          </span>
+          <Link className={styles.link} href="/api/auth/signout" prefetch={false}>
+            Sign Out
+          </Link>
+        </footer>
       )}
     </aside>
   );

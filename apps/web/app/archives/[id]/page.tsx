@@ -9,14 +9,17 @@ import { Kpi } from "@/components/kpi";
 import { RefreshWhile } from "@/components/refresh-while";
 import { formatBytes, formatCount, formatMs, formatRatio } from "@/lib/format";
 import { getVault } from "@/lib/vault-instance";
+import { isAdmin, pageViewer, viewerArchive } from "@/lib/viewer";
 import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
 
 async function loadDetails(id: string) {
   if (!isArchiveId(id)) notFound();
+  const viewer = await pageViewer();
   try {
-    return await getVault().details(id);
+    viewerArchive(viewer, id);
+    return { ...(await getVault().details(id)), viewer };
   } catch (err) {
     if (err instanceof VaultError && err.code === "not_found") notFound();
     throw err;
@@ -27,7 +30,7 @@ export async function generateMetadata(props: PageProps<"/archives/[id]">): Prom
   const { id } = await props.params;
   if (!isArchiveId(id)) return { title: "Archive" };
   try {
-    return { title: getVault().get(id).name };
+    return { title: viewerArchive(await pageViewer(), id).name };
   } catch (err) {
     if (err instanceof VaultError) return { title: "Archive" };
     throw err;
@@ -41,7 +44,7 @@ const LEVEL_LABELS = { fast: "Fast", default: "Default", max: "Max" } as const;
 
 export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
   const { id } = await props.params;
-  const { meta, sha256, blocks } = await loadDetails(id);
+  const { meta, sha256, blocks, viewer } = await loadDetails(id);
   const ratio = compressionRatio(meta.rawBytes, meta.packedBytes);
   const structured = blocks.filter((block) => block.info.mode === "structured");
   const patterns = structured.reduce((sum, block) => sum + block.info.templates, 0);
@@ -75,7 +78,7 @@ export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
             <time dateTime={meta.createdAt}>{new Date(meta.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</time>
           </div>
         </div>
-        <ArchiveActions id={meta.id} name={meta.name} />
+        <ArchiveActions id={meta.id} name={meta.name} canDelete={isAdmin(viewer, meta.team)} />
       </header>
 
       <dl className="kpis">

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { formatMs } from "@/lib/format";
+import { responseError } from "@/lib/response-error";
 import styles from "./archive-actions.module.css";
 
 type VerifyState =
@@ -17,16 +18,7 @@ interface VerifyResponse {
   message: string;
 }
 
-async function errorMessage(response: Response): Promise<string> {
-  const body: unknown = await response.json().catch((err: unknown) => {
-    if (err instanceof SyntaxError) return null;
-    throw err;
-  });
-  if (body && typeof body === "object" && "error" in body && typeof body.error === "string") return body.error;
-  return `Request failed (${response.status}).`;
-}
-
-export function ArchiveActions({ id, name }: { id: string; name: string }) {
+export function ArchiveActions({ id, name, canDelete }: { id: string; name: string; canDelete: boolean }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
@@ -38,7 +30,7 @@ export function ArchiveActions({ id, name }: { id: string; name: string }) {
     try {
       const response = await fetch(`/api/archives/${id}/verify`, { method: "POST" });
       if (!response.ok) {
-        setVerify({ status: "failed", message: await errorMessage(response) });
+        setVerify({ status: "failed", message: await responseError(response) });
         return;
       }
       const result = (await response.json()) as VerifyResponse;
@@ -54,7 +46,7 @@ export function ArchiveActions({ id, name }: { id: string; name: string }) {
     try {
       const response = await fetch(`/api/archives/${id}`, { method: "DELETE" });
       if (!response.ok) {
-        setDeleteError(await errorMessage(response));
+        setDeleteError(await responseError(response));
         setDeleting(false);
         return;
       }
@@ -79,10 +71,14 @@ export function ArchiveActions({ id, name }: { id: string; name: string }) {
         {verify.status === "running" && <span className={styles.spinner} aria-hidden="true" />}
         Verify
       </button>
-      <span className={styles.divider} aria-hidden="true" />
-      <button type="button" className="btn btn-danger" onClick={() => dialogRef.current?.showModal()}>
-        Delete
-      </button>
+      {canDelete && (
+        <>
+          <span className={styles.divider} aria-hidden="true" />
+          <button type="button" className="btn btn-danger" onClick={() => dialogRef.current?.showModal()}>
+            Delete
+          </button>
+        </>
+      )}
 
       <p className={styles.result} aria-live="polite">
         {verify.status === "done" && (
@@ -99,7 +95,7 @@ export function ArchiveActions({ id, name }: { id: string; name: string }) {
           Delete Archive?
         </h2>
         <p className={styles.dialogBody}>
-          {name} and its packed copy are removed from this server. This can&apos;t be undone. Download it first if you need it.
+          {name} and its packed copy are removed from this server and the bucket. This can&apos;t be undone. Download it first if you need it.
         </p>
         {deleteError && (
           <p className={styles.bad} role="alert">

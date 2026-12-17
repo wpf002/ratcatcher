@@ -7,6 +7,7 @@ import { RefreshWhile } from "@/components/refresh-while";
 import { UploadButton } from "@/components/upload-button";
 import { formatBytes, formatCount, formatPercent, formatRatio, formatRelative, formatUsd } from "@/lib/format";
 import { getVault } from "@/lib/vault-instance";
+import { pageViewer, visibleArchives } from "@/lib/viewer";
 import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
@@ -101,8 +102,11 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
   );
 }
 
-export default function VaultPage() {
-  const { archives, unreadable } = getVault().list();
+export default async function VaultPage() {
+  const viewer = await pageViewer();
+  const archives = visibleArchives(viewer);
+  // Damaged records carry no readable team, so only admins hear about them.
+  const unreadable = viewer.teams.some((grant) => grant.admin) ? getVault().list().unreadable : [];
   const summary = summarize(archives);
   const { measured } = summary;
   const measuring = archives.some((meta) => meta.baselines === null);

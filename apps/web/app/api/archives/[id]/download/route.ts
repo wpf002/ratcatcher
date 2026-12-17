@@ -2,7 +2,8 @@ import fs from "node:fs";
 import { Readable } from "node:stream";
 import { z } from "zod";
 import { errorResponse, failure, newRequestId } from "@/lib/http";
-import { getVault } from "@/lib/vault-instance";
+import { getAudit, getVault } from "@/lib/vault-instance";
+import { apiViewer, viewerArchive } from "@/lib/viewer";
 
 const downloadQuerySchema = z.strictObject({ format: z.enum(["rat", "original"]).default("rat") });
 
@@ -22,6 +23,15 @@ export async function GET(request: Request, context: RouteContext<"/api/archives
   const { id } = await context.params;
   try {
     const vault = getVault();
+    const viewer = await apiViewer();
+    const scoped = viewerArchive(viewer, id);
+    getAudit().record({
+      actor: viewer.email,
+      team: scoped.team,
+      action: "archive.download",
+      target: id,
+      detail: { name: scoped.name, format: query.data.format },
+    });
     if (query.data.format === "original") {
       const { meta, stream } = await vault.originalStream(id);
       return new Response(webStream(stream), {
