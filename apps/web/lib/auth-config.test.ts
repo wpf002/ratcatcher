@@ -43,5 +43,6 @@ test("groups claims arrive as arrays, strings or nothing", () => {
 test("production needs SSO or an explicit single-user opt-in", () => {
   assert.deepEqual(resolveAuthMode({ NODE_ENV: "development" }), { kind: "local" });
   assert.deepEqual(resolveAuthMode({ NODE_ENV: "production", RAT_AUTH: "none" }), { kind: "local" });
+  assert.deepEqual(resolveAuthMode({ NODE_ENV: "development", AUTH_OIDC_ISSUER: "", AUTH_OIDC_NAME: "" }), { kind: "local" });
   assert.throws(() => resolveAuthMode({ NODE_ENV: "production" }), /AUTH_OIDC_ISSUER/);
 });

@@ -1,4 +1,4 @@
-export { loadVaultConfig, type VaultConfig } from "./config.ts";
+export { loadVaultConfig, type VaultConfig, withoutBlankValues } from "./config.ts";
 export { AUDIT_ACTIONS, type AuditEntry, AuditLog } from "./audit.ts";
 export { bodyLines, otlpLines, PayloadError } from "./events.ts";
 export { type FieldFilter, parseSearchText } from "./line-filter.ts";

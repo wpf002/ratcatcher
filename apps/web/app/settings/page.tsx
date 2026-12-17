@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { RetentionPanel, type TeamRetentionView } from "@/components/retention-panel";
 import { TokenPanel } from "@/components/token-panel";
+import Link from "next/link";
+import { authOptions } from "@/lib/auth";
 import { formatRelative } from "@/lib/format";
 import { getAudit, getRetention, getTokens } from "@/lib/vault-instance";
 import { pageViewer, teamNames, visibleArchives } from "@/lib/viewer";
@@ -37,6 +39,11 @@ export default async function SettingsPage() {
     <div className="page">
       <header className="pageHead">
         <h1 className="pageTitle">Settings</h1>
+        {authOptions() && (
+          <Link className="btn btn-ghost" href="/api/auth/signout" prefetch={false} title={viewer.email}>
+            Sign Out
+          </Link>
+        )}
       </header>
       <TokenPanel tokens={getTokens().list(teams)} adminTeams={adminTeams} />
       <RetentionPanel teams={retention} />

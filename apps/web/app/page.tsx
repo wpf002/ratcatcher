@@ -60,6 +60,7 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
           <thead>
             <tr>
               <th scope="col">Name</th>
+              <th scope="col">Stream</th>
               <th scope="col" className="right">Lines</th>
               <th scope="col" className="right">Original</th>
               <th scope="col" className="right">Packed</th>
@@ -80,6 +81,7 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
                     {meta.level !== "default" && <span className="badge">{meta.level === "max" ? "Max" : "Fast"}</span>}
                   </div>
                 </td>
+                <td className={styles.muted}>{meta.stream}</td>
                 <td className="right">{formatCount(meta.lines)}</td>
                 <td className="right">{formatBytes(meta.rawBytes)}</td>
                 <td className="right">{formatBytes(meta.packedBytes)}</td>

@@ -108,3 +108,19 @@
     transform-origin: top right;
   }
 }
+
+@media (max-width: 640px) {
+  .group > :global(.btn-primary) {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: var(--space-3);
+  }
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}

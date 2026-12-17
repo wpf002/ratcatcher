@@ -52,9 +52,20 @@ Pied Piper's on-screen score was 5.2. Earlier runs here showed SSH.log at 5.5, b
 | Gap in the market | Ratcatcher today |
 |---|---|
 | Archive tiers are cheap but slow or billed per query | Search runs on the archive file itself, on your own disk or bucket |
-| Searchable compressors (CLP) are systems to operate | One file format, one CLI, one small web app |
-| Vendor compression claims can't be checked | Every upload is measured against gzip -9 and zstd -19 on the same bytes |
-| Lock-in to a vendor's storage | `.rat` files are self-describing, verifiable with checksums, and restore byte for byte |
+| Searchable compressors (CLP) are systems to operate | One server, one file format, one CLI |
+| Vendor compression claims can't be checked | Every archive is measured against gzip -9 and zstd -19 on the same bytes |
+| Lock-in to a vendor's storage | `.rat` files live in the customer's S3 bucket, are self-describing, and restore byte for byte |
+
+## What buyers need
+
+| Need | Status |
+|---|---|
+| Automatic ingest | Done. HTTP ingest for Vector and Fluent Bit (NDJSON, JSON arrays, text, gzip) and OTLP/JSON for OpenTelemetry, with per-team tokens |
+| JSON and structured logs | Done. JSON string values become columns; a generated JSON log packs 11.2x against zstd -19's 8.7x |
+| Search by time range and field | Done. `service=api` and dot paths into nested JSON, logfmt fields, time ranges that skip archives outside the window |
+| Archives in the customer's own S3 bucket | Done. Archives copy to S3, local disk is an LRU cache, servers sharing a bucket see each other's archives |
+| Teams, sign-in, retention | Done. OIDC sign-in, groups mapped to teams with admin roles, retention per team and stream, an audit log |
+| A head-to-head with CLP | Not run. Needs CLP's `clp-s` installed and the same five LogHub files through both |
 
 The closest technical competitor is CLP. Both split lines into patterns and variables. CLP is further along (JSON logs, distributed search, a research pedigree). Ratcatcher's edges are a single portable file, per-column codec choice, a self-check on every block, and a product surface that shows the savings.
 
@@ -68,5 +79,5 @@ For engineers who keep logs for weeks or months and pay too much to search them.
 |---|---|---|
 | CLP ships the same idea first and open source | Hard to win on the core algorithm alone | Win on the file format, verification, and the measured-savings product |
 | Incumbents bundle archive search | Datadog Flex and Cribl Search already exist inside accounts teams pay for | Target teams that store logs outside those platforms, such as S3 buckets of rotated files |
-| Exact-phrase search only | Regex and field queries are table stakes for some users | Regex today goes through `rat unpack -o - \| rg`; field queries are the next engine feature |
-| Single-node v1 | No multi-user access, no object storage | See the roadmap in the README |
+| No regex search | Regex is table stakes for some users | Regex goes through `rat unpack -o - \| rg` |
+| Single-process ingest | The spool and rate limits live in one server process | Run one ingest server per stream group behind a load balancer; a shared queue comes later |

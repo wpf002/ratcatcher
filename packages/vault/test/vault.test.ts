@@ -208,6 +208,26 @@ test("config resolves the data folder and rejects a bad upload limit", () => {
   assert.throws(() => loadVaultConfig({ RAT_MAX_UPLOAD_MB: "-1" }), /Invalid vault configuration/);
 });
 
+test("S3 settings come from the environment, and blank values mean unset", () => {
+  const blank = loadVaultConfig({ RAT_S3_BUCKET: "", RAT_S3_ENDPOINT: "", RAT_CACHE_MB: "" });
+  assert.equal(blank.s3, null);
+  assert.equal(blank.cacheBytes, 10240 * 1024 * 1024);
+  const minio = loadVaultConfig({
+    RAT_S3_BUCKET: "rat-archives",
+    RAT_S3_ENDPOINT: "http://127.0.0.1:9100",
+    RAT_S3_FORCE_PATH_STYLE: "true",
+    RAT_S3_PREFIX: "logs/",
+  });
+  assert.deepEqual(minio.s3, {
+    bucket: "rat-archives",
+    region: "us-east-1",
+    prefix: "logs/",
+    endpoint: "http://127.0.0.1:9100",
+    forcePathStyle: true,
+  });
+  assert.throws(() => loadVaultConfig({ RAT_S3_BUCKET: "b", RAT_S3_PREFIX: "logs" }), /RAT_S3_PREFIX|RAT_S3_BUCKET/);
+});
+
 test("timed jobs never overlap, and a failed job does not block the next", async () => {
   const exclusive = createExclusive();
   const log: string[] = [];

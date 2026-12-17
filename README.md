@@ -24,24 +24,37 @@ Open http://127.0.0.1:4100. Drop a log file anywhere on the page, or use Upload.
 
 | Page | What it shows |
 |---|---|
-| Vault | Total ratio, bytes stored, savings at S3 prices, and every archive against gzip -9 and zstd -19 |
+| Overview | Total ratio, bytes stored, savings at S3 prices, and every archive against gzip -9 and zstd -19 |
 | Archive | Size and speed per compressor, Weissman score, block layout, SHA-256, Verify, downloads, Delete |
-| Search | Exact phrase across all archives or one, with line numbers and how much of the data was read |
+| Search | Phrases and `field=value` filters by stream, archive and time range, with how much of the data was read |
+| Settings | Ingest tokens, retention per team and stream, audit log |
 
 Uploads return as soon as the file is packed and checked. gzip and zstd run afterwards on the same bytes and the page fills them in.
 
 For live reload while working on the UI: `pnpm dev`.
 
-### Settings
+Shipping from Vector, Fluent Bit or OpenTelemetry, storing archives in S3, SSO sign-in and retention are covered in [docs/operations.md](docs/operations.md).
+
+### Configuration
 
 Copy `apps/web/.env.example` to `apps/web/.env.local` to change them.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `RAT_DATA_DIR` | `apps/web/data` | Where archives and their `.json` records live |
+| `RAT_DATA_DIR` | `apps/web/data` | Where archives, the spool and settings live |
 | `RAT_MAX_UPLOAD_MB` | `2048` | Largest upload accepted |
+| `RAT_ROLL_MB` | `64` | Pack a shipped stream once it holds this much |
+| `RAT_ROLL_SECONDS` | `300` | Pack a shipped stream once its oldest line is this old |
+| `RAT_S3_BUCKET` | unset | Copy archives to this bucket; local disk becomes a cache |
+| `RAT_S3_REGION` | `us-east-1` | Bucket region |
+| `RAT_S3_ENDPOINT` | unset | For MinIO, R2 or other S3-compatible storage |
+| `RAT_S3_PREFIX` | empty | Key prefix, ending in `/` |
+| `RAT_S3_FORCE_PATH_STYLE` | `false` | `true` for MinIO |
+| `RAT_CACHE_MB` | `10240` | Local space for archives that are already in the bucket |
+| `AUTH_OIDC_ISSUER` | unset | Turns on SSO; see [docs/operations.md](docs/operations.md#sign-in) |
+| `RAT_AUTH` | unset | `none` lets a production server run single-user without SSO |
 
-The server listens on 127.0.0.1 only and has no login. Every POST and DELETE must carry an `Origin` header that matches the host, so other sites can't drive it from a browser.
+The server listens on 127.0.0.1. Every browser POST, PUT and DELETE must carry an `Origin` header that matches the host, so other sites can't drive it.
 
 ### HTTP API
 
@@ -61,8 +74,14 @@ curl -X POST http://127.0.0.1:4100/api/search -H "Origin: http://127.0.0.1:4100"
 | `DELETE /api/archives/:id` | Delete an archive |
 | `POST /api/archives/:id/verify` | Check every byte |
 | `GET /api/archives/:id/download?format=rat\|original` | Download the archive or the restored log |
-| `POST /api/search` | `{ phrase, ignoreCase?, archiveIds?, limit? }` |
+| `POST /api/search` | `{ phrase, ignoreCase?, archiveIds?, streams?, from?, to?, limit? }` |
+| `POST /api/ingest/:stream` | Shipped lines; needs an ingest token |
+| `POST /api/otlp/v1/logs` | OTLP/JSON logs; needs an ingest token |
+| `POST /api/tokens`, `DELETE /api/tokens/:id` | Create or revoke an ingest token (admins) |
+| `PUT /api/retention` | `{ team, defaultDays, streams }` (admins) |
 | `GET /api/health` | Liveness and archive count |
+
+With SSO on, the archive, search, token and retention routes need a signed-in session.
 
 ## Command line
 
@@ -119,7 +138,8 @@ Every block is unpacked and compared while packing. If one byte differs, nothing
 - On files of a few MB, unpacking with zstd and scanning is often just as fast.
 - A single line over 128 MB is cut in two, so a phrase across that cut is missed.
 - Archives aren't encrypted.
-- The web app is single-user and local. There are no accounts.
+- OTLP is JSON only. Protobuf OTLP is refused.
+- Rate limits and the ingest spool are per server process.
 - Files under a few KB come out larger than they went in. The archive index has a fixed cost.
 
 ## Code
@@ -136,9 +156,16 @@ Every block is unpacked and compared while packing. If one byte differs, nothing
 | `packages/engine/src/cli.ts` | The `rat` command |
 | `packages/engine/src/bench.ts` | Comparison with gzip, zstd and xz |
 | `packages/vault/src/vault.ts` | Stores archives on disk, measures baselines, verify, delete |
-| `packages/vault/src/search.ts` | Search across archives with a hit limit |
+| `packages/vault/src/search.ts` | Search across archives by phrase, field, stream and time |
+| `packages/vault/src/line-filter.ts` | Line times, `field=value` matching, search text parsing |
+| `packages/vault/src/remote.ts` | S3 uploads, downloads and deletes |
+| `packages/vault/src/spool.ts` | Collects shipped lines and packs them per stream |
+| `packages/vault/src/events.ts` | Turns NDJSON, JSON arrays and OTLP into lines |
+| `packages/vault/src/tokens.ts` | Ingest tokens, stored as hashes |
+| `packages/vault/src/retention.ts`, `audit.ts` | Retention rules and sweep, audit log |
 | `packages/vault/src/score.ts` | Ratios, Weissman score, totals |
 | `apps/web/app` | Next.js pages and API routes |
+| `apps/web/lib/auth.ts`, `viewer.ts`, `proxy.ts` | SSO, team scoping, the request gate |
 | `apps/web/components` | Upload, search and archive UI |
 
 `pnpm test`, `pnpm typecheck` and `pnpm lint` run across all three packages.

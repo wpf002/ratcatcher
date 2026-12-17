@@ -8,7 +8,7 @@
 
 .query {
   position: relative;
-  flex: 1 1 360px;
+  flex: 1 1 100%;
   display: flex;
   align-items: center;
 }
@@ -32,12 +32,48 @@
 }
 
 .input {
-  padding: 0 var(--space-3) 0 40px;
+  padding: 0 44px 0 40px;
   font: 400 14px/1 var(--font-mono);
 }
 
 .input::placeholder {
   color: var(--text-faint);
+}
+
+.syntax {
+  position: absolute;
+  right: var(--space-2);
+  display: flex;
+}
+
+.time {
+  width: 180px;
+}
+
+.when {
+  width: 200px;
+}
+
+.dateInput {
+  height: 40px;
+  width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background-color: var(--bg);
+  color: var(--text);
+  font: 400 14px/1 var(--font-text);
+  color-scheme: light dark;
+}
+
+.dateInput:hover {
+  border-color: var(--field-border);
+}
+
+.dateInput:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
 }
 
 .controls {
@@ -56,7 +92,7 @@
   padding: 0 40px 0 var(--space-3);
   font: 400 14px/1 var(--font-text);
   text-overflow: ellipsis;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%239aa39d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23a69d97' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right var(--space-3) center;
   cursor: pointer;
@@ -325,7 +361,9 @@
 }
 
 @media (max-width: 900px) {
-  .scope {
+  .scope,
+  .time,
+  .when {
     flex: 1 1 200px;
   }
   .columns {

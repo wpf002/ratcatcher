@@ -214,3 +214,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+@media (max-width: 900px) {
+  .nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .account {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .sidebar {
+    gap: var(--space-2);
+  }
+}

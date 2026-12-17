@@ -44,9 +44,8 @@ const NAV_ITEMS: { href: string; label: string; icon: ReactNode; matches: (path:
     matches: (path) => path.startsWith("/settings"),
     icon: (
       <svg {...ICON_PROPS}>
-        <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" {...STROKE} />
-        <circle cx="10" cy="4.5" r="1.5" {...STROKE} />
-        <circle cx="6" cy="11.5" r="1.5" {...STROKE} />
+        <circle cx="8" cy="8" r="2.25" {...STROKE} />
+        <path d="M8 1.75v2M8 12.25v2M1.75 8h2M12.25 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" {...STROKE} />
       </svg>
     ),
   },

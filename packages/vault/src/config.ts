@@ -39,8 +39,15 @@ export interface VaultConfig {
 }
 
 /** Reads the vault settings from the environment and throws with every problem listed if any is wrong. */
+/** Drops variables set to an empty string, so a copied example file with blank lines means "unset". */
+export function withoutBlankValues(env: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[1].trim() !== ""),
+  );
+}
+
 export function loadVaultConfig(env: Record<string, string | undefined> = process.env): VaultConfig {
-  const parsed = envSchema.safeParse(env);
+  const parsed = envSchema.safeParse(withoutBlankValues(env));
   if (!parsed.success) {
     throw new Error(`Invalid vault configuration: ${z.prettifyError(parsed.error)}`);
   }

@@ -1,3 +1,4 @@
+import { withoutBlankValues } from "@ratcatcher/vault";
 import { z } from "zod";
 
 export interface TeamGrant {
@@ -62,7 +63,7 @@ export interface AuthConfig {
 
 /** Validates sign-in settings and throws with every problem listed, so a bad deploy fails at once. */
 export function loadAuthConfig(env: Record<string, string | undefined> = process.env): AuthConfig {
-  const parsed = authEnvSchema.safeParse(env);
+  const parsed = authEnvSchema.safeParse(withoutBlankValues(env));
   if (!parsed.success) throw new Error(`Invalid sign-in configuration: ${z.prettifyError(parsed.error)}`);
   return {
     issuer: parsed.data.AUTH_OIDC_ISSUER.replace(/\/$/, ""),
@@ -82,7 +83,8 @@ export type AuthMode = { kind: "oidc"; config: AuthConfig } | { kind: "local" };
  * SSO when an issuer is set. Without one, development runs as a single local admin; production refuses
  * to start unless RAT_AUTH=none says the open, single-user mode is intended.
  */
-export function resolveAuthMode(env: Record<string, string | undefined> = process.env): AuthMode {
+export function resolveAuthMode(rawEnv: Record<string, string | undefined> = process.env): AuthMode {
+  const env = withoutBlankValues(rawEnv);
   if (env.AUTH_OIDC_ISSUER) return { kind: "oidc", config: loadAuthConfig(env) };
   if (env.RAT_AUTH === "none" || env.NODE_ENV !== "production") return { kind: "local" };
   throw new Error("Set AUTH_OIDC_ISSUER and the other AUTH_ settings, or RAT_AUTH=none for a single-user install.");

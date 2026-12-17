@@ -40,7 +40,7 @@ export function UploadButton({ label = "Upload" }: { label?: string }) {
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 11V2M4 5.5 8 2l4 3.5M2.5 11v2.5h11V11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        {label}
+        <span className={styles.label}>{label}</span>
       </button>
       <button
         type="button"

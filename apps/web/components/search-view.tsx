@@ -6,12 +6,28 @@ import { type FormEvent, useCallback, useRef, useState } from "react";
 import { formatBytes, formatCount, formatMs, formatPercent } from "@/lib/format";
 import { splitMatches } from "@/lib/highlight";
 import { detectLevel } from "@/lib/log-level";
+import { responseError } from "@/lib/response-error";
+import { scopeFilter } from "@/lib/search-scope";
+import { fromLocalInput, isTimePreset, resolveRange, TIME_PRESETS, type TimePresetKey } from "@/lib/time-range";
+import { InfoTip } from "./info-tip";
 import { UploadButton } from "./upload-button";
 import styles from "./search-view.module.css";
 
 interface ArchiveOption {
   id: string;
   name: string;
+  stream: string;
+}
+
+export interface SearchState {
+  phrase: string;
+  ignoreCase: boolean;
+  /** `a:<archive id>`, `s:<stream>`, or empty for everything. */
+  scope: string;
+  timeKey: TimePresetKey;
+  /** datetime-local values, used when timeKey is custom. */
+  fromLocal: string;
+  toLocal: string;
 }
 
 interface SearchHit {
@@ -24,6 +40,7 @@ interface SearchHit {
 interface SearchResult {
   perArchive: unknown[];
   phrase: string;
+  fields: { key: string; value: string }[];
   ignoreCase: boolean;
   hits: SearchHit[];
   openedBytes: number;
@@ -32,7 +49,7 @@ interface SearchResult {
   ms: number;
 }
 
-const ALL_ARCHIVES = "";
+const EVERYTHING = "";
 const MAX_PHRASE_LENGTH = 1024;
 
 function Highlighted({ text, phrase, ignoreCase }: { text: string; phrase: string; ignoreCase: boolean }) {
@@ -47,15 +64,22 @@ function Highlighted({ text, phrase, ignoreCase }: { text: string; phrase: strin
 
 const LEVEL_LABELS = { error: "Error", warn: "Warn", info: "Info", debug: "Debug" } as const;
 
+/** What to mark in each line: the phrase, or the longest field value when only fields were given. */
+function highlightTerm(result: SearchResult): string {
+  if (result.phrase !== "") return result.phrase;
+  return result.fields.map((field) => field.value).sort((a, b) => b.length - a.length)[0] ?? "";
+}
+
 function Results({ result, single }: { result: SearchResult; single: boolean }) {
   if (result.hits.length === 0) {
     return (
       <div className={`panel ${styles.empty}`}>
         <p className={styles.emptyTitle}>No Matches</p>
-        <p>Phrases match exactly. Try fewer words or turn on Ignore Case.</p>
+        <p>Try fewer words, a wider time range, or Ignore Case.</p>
       </div>
     );
   }
+  const term = highlightTerm(result);
   return (
     <div className={`panel ${styles.resultsPanel} ${single ? styles.single : ""}`}>
       <div className={styles.columns} aria-hidden="true">
@@ -79,7 +103,7 @@ function Results({ result, single }: { result: SearchResult; single: boolean }) 
               )}
               <span className={styles.lineNo}>{formatCount(hit.line)}</span>
               <span className={styles.text}>
-                <Highlighted text={hit.text} phrase={result.phrase} ignoreCase={result.ignoreCase} />
+                <Highlighted text={hit.text} phrase={term} ignoreCase={result.ignoreCase} />
               </span>
             </li>
           );
@@ -116,62 +140,78 @@ function Summary({ result, archiveCount }: { result: SearchResult; archiveCount:
   );
 }
 
+function searchUrl(state: SearchState, range: { from?: string; to?: string }): string {
+  const params = new URLSearchParams({ q: state.phrase });
+  if (state.ignoreCase) params.set("i", "1");
+  if (state.scope.startsWith("a:")) params.set("a", state.scope.slice(2));
+  if (state.scope.startsWith("s:")) params.set("s", state.scope.slice(2));
+  if (state.timeKey !== "any") params.set("t", state.timeKey);
+  if (state.timeKey === "custom" && range.from) params.set("from", range.from);
+  if (state.timeKey === "custom" && range.to) params.set("to", range.to);
+  return `/search?${params.toString()}`;
+}
+
+function archivesInScope(archives: ArchiveOption[], scope: string): number {
+  if (scope.startsWith("a:")) return 1;
+  if (scope.startsWith("s:")) return archives.filter((archive) => archive.stream === scope.slice(2)).length;
+  return archives.length;
+}
+
+function SyntaxTip() {
+  return (
+    <InfoTip label="Search syntax">
+      Words match as one exact phrase. <code>key=value</code> matches a JSON or logfmt field, and dots reach into
+      nested JSON: <code>http.status=500</code>. Quote a term to search for it literally.
+    </InfoTip>
+  );
+}
+
 export function SearchView(props: {
   archives: ArchiveOption[];
-  initialPhrase: string;
-  initialIgnoreCase: boolean;
-  initialArchiveId: string;
+  streams: string[];
+  initial: SearchState;
   initialResult: SearchResult | null;
 }) {
   const router = useRouter();
-  const [phrase, setPhrase] = useState(props.initialPhrase);
-  const [ignoreCase, setIgnoreCase] = useState(props.initialIgnoreCase);
-  const [archiveId, setArchiveId] = useState(props.initialArchiveId);
+  const [state, setState] = useState<SearchState>(props.initial);
   const [result, setResult] = useState<SearchResult | null>(props.initialResult);
-  const [resultScope, setResultScope] = useState(props.initialArchiveId);
+  const [resultScope, setResultScope] = useState(props.initial.scope);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const update = (change: Partial<SearchState>) => setState((current) => ({ ...current, ...change }));
 
   const run = useCallback(
-    async (query: { phrase: string; ignoreCase: boolean; archiveId: string }) => {
-      if (query.phrase === "") {
-        setError("Type a phrase to search for.");
+    async (query: SearchState) => {
+      if (query.phrase.trim() === "") {
+        setError("Type a phrase or a field=value filter.");
         inputRef.current?.focus();
         return;
       }
+      const range = resolveRange(query.timeKey, Date.now(), {
+        from: fromLocalInput(query.fromLocal),
+        to: fromLocalInput(query.toLocal),
+      });
       requestRef.current?.abort();
       const controller = new AbortController();
       requestRef.current = controller;
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams({ q: query.phrase });
-      if (query.ignoreCase) params.set("i", "1");
-      if (query.archiveId) params.set("a", query.archiveId);
-      router.replace(`/search?${params.toString()}`, { scroll: false });
+      router.replace(searchUrl(query, range), { scroll: false });
       try {
         const response = await fetch("/api/search", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            phrase: query.phrase,
-            ignoreCase: query.ignoreCase,
-            ...(query.archiveId ? { archiveIds: [query.archiveId] } : {}),
-          }),
+          body: JSON.stringify({ phrase: query.phrase, ignoreCase: query.ignoreCase, ...scopeFilter(query.scope), ...range }),
           signal: controller.signal,
         });
-        const body: unknown = await response.json();
         if (!response.ok) {
-          const message =
-            body && typeof body === "object" && "error" in body && typeof body.error === "string"
-              ? body.error
-              : `Search failed (${response.status}).`;
-          setError(message);
+          setError(await responseError(response));
           return;
         }
-        setResult(body as SearchResult);
-        setResultScope(query.archiveId);
+        setResult((await response.json()) as SearchResult);
+        setResultScope(query.scope);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError(err instanceof Error ? err.message : "Search failed.");
@@ -184,7 +224,7 @@ export function SearchView(props: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void run({ phrase, ignoreCase, archiveId });
+    void run(state);
   }
 
   if (props.archives.length === 0) {
@@ -195,7 +235,7 @@ export function SearchView(props: {
         </header>
         <div className={`panel ${styles.empty}`}>
           <p className={styles.emptyTitle}>Nothing To Search Yet</p>
-          <p>Upload a log and it&apos;s searchable as soon as it&apos;s packed.</p>
+          <p>Upload a log or point a shipper at the ingest API.</p>
           <UploadButton label="Upload Log" />
         </div>
       </>
@@ -209,7 +249,7 @@ export function SearchView(props: {
       </header>
       <form className={`panel ${styles.form}`} onSubmit={submit} role="search">
         <label className={styles.query}>
-          <span className="sr-only">Phrase</span>
+          <span className="sr-only">Phrase or field filters</span>
           <svg className={styles.queryIcon} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -218,31 +258,83 @@ export function SearchView(props: {
             ref={inputRef}
             className={styles.input}
             type="search"
-            value={phrase}
+            value={state.phrase}
             maxLength={MAX_PHRASE_LENGTH}
-            placeholder="connection refused"
+            placeholder="service=api connection refused"
             spellCheck={false}
             autoComplete="off"
-            autoFocus={props.initialPhrase === ""}
+            autoFocus={props.initial.phrase === ""}
             aria-invalid={error !== null}
             aria-describedby={error ? "search-error" : undefined}
-            onChange={(event) => setPhrase(event.target.value)}
+            onChange={(event) => update({ phrase: event.target.value })}
           />
+          <span className={styles.syntax}>
+            <SyntaxTip />
+          </span>
         </label>
         <div className={styles.controls}>
           <label className={styles.scope}>
-            <span className="sr-only">Archive</span>
-            <select className={styles.select} value={archiveId} onChange={(event) => setArchiveId(event.target.value)}>
-              <option value={ALL_ARCHIVES}>All Archives ({formatCount(props.archives.length)})</option>
-              {props.archives.map((archive) => (
-                <option key={archive.id} value={archive.id}>
-                  {archive.name}
+            <span className="sr-only">Scope</span>
+            <select className={styles.select} value={state.scope} onChange={(event) => update({ scope: event.target.value })}>
+              <option value={EVERYTHING}>All Archives ({formatCount(props.archives.length)})</option>
+              {props.streams.length > 1 && (
+                <optgroup label="Streams">
+                  {props.streams.map((stream) => (
+                    <option key={stream} value={`s:${stream}`}>
+                      {stream}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Archives">
+                {props.archives.map((archive) => (
+                  <option key={archive.id} value={`a:${archive.id}`}>
+                    {archive.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          <label className={styles.time}>
+            <span className="sr-only">Time range</span>
+            <select
+              className={styles.select}
+              value={state.timeKey}
+              onChange={(event) => isTimePreset(event.target.value) && update({ timeKey: event.target.value })}
+            >
+              {TIME_PRESETS.map((preset) => (
+                <option key={preset.key} value={preset.key}>
+                  {preset.label}
                 </option>
               ))}
             </select>
           </label>
+          {state.timeKey === "custom" && (
+            <>
+              <label className={styles.when}>
+                <span className="sr-only">From</span>
+                <input
+                  className={styles.dateInput}
+                  type="datetime-local"
+                  value={state.fromLocal}
+                  aria-label="From"
+                  onChange={(event) => update({ fromLocal: event.target.value })}
+                />
+              </label>
+              <label className={styles.when}>
+                <span className="sr-only">To</span>
+                <input
+                  className={styles.dateInput}
+                  type="datetime-local"
+                  value={state.toLocal}
+                  aria-label="To"
+                  onChange={(event) => update({ toLocal: event.target.value })}
+                />
+              </label>
+            </>
+          )}
           <label className={styles.check}>
-            <input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />
+            <input type="checkbox" checked={state.ignoreCase} onChange={(event) => update({ ignoreCase: event.target.checked })} />
             Ignore Case
           </label>
           <button type="submit" className={`btn btn-primary ${styles.submit}`}>
@@ -261,8 +353,8 @@ export function SearchView(props: {
       <div className={`${styles.output} ${loading ? styles.loading : ""}`} aria-busy={loading}>
         {result && (
           <>
-            <Summary result={result} archiveCount={resultScope === ALL_ARCHIVES ? props.archives.length : 1} />
-            <Results result={result} single={resultScope !== ALL_ARCHIVES || props.archives.length === 1} />
+            <Summary result={result} archiveCount={archivesInScope(props.archives, resultScope)} />
+            <Results result={result} single={resultScope.startsWith("a:") || props.archives.length === 1} />
           </>
         )}
       </div>
