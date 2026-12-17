@@ -18,27 +18,11 @@ interface VerifyResponse {
   message: string;
 }
 
-export function ArchiveActions({ id, name, canDelete }: { id: string; name: string; canDelete: boolean }) {
+function DeleteArchive({ id, name }: { id: string; name: string }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  async function runVerify() {
-    setVerify({ status: "running" });
-    try {
-      const response = await fetch(`/api/archives/${id}/verify`, { method: "POST" });
-      if (!response.ok) {
-        setVerify({ status: "failed", message: await responseError(response) });
-        return;
-      }
-      const result = (await response.json()) as VerifyResponse;
-      setVerify({ status: "done", ...result });
-    } catch (err) {
-      setVerify({ status: "failed", message: err instanceof Error ? err.message : "Verify failed." });
-    }
-  }
 
   async function confirmDelete() {
     setDeleting(true);
@@ -60,36 +44,11 @@ export function ArchiveActions({ id, name, canDelete }: { id: string; name: stri
   }
 
   return (
-    <div className={styles.actions}>
-      <a className="btn" href={`/api/archives/${id}/download?format=original`} download>
-        Download Log
-      </a>
-      <a className="btn" href={`/api/archives/${id}/download?format=rat`} download>
-        Download .rat
-      </a>
-      <button type="button" className="btn" onClick={runVerify} disabled={verify.status === "running"}>
-        {verify.status === "running" && <span className={styles.spinner} aria-hidden="true" />}
-        Verify
+    <>
+      <span className={styles.divider} aria-hidden="true" />
+      <button type="button" className="btn btn-danger" onClick={() => dialogRef.current?.showModal()}>
+        Delete
       </button>
-      {canDelete && (
-        <>
-          <span className={styles.divider} aria-hidden="true" />
-          <button type="button" className="btn btn-danger" onClick={() => dialogRef.current?.showModal()}>
-            Delete
-          </button>
-        </>
-      )}
-
-      <p className={styles.result} aria-live="polite">
-        {verify.status === "done" && (
-          <span className={verify.ok ? styles.ok : styles.bad}>
-            {verify.ok ? "✓ " : "✗ "}
-            {verify.message} {formatMs(verify.ms)}
-          </span>
-        )}
-        {verify.status === "failed" && <span className={styles.bad}>{verify.message}</span>}
-      </p>
-
       <dialog ref={dialogRef} className={styles.dialog} aria-labelledby="delete-title">
         <h2 id="delete-title" className={styles.dialogTitle}>
           Delete Archive?
@@ -112,6 +71,51 @@ export function ArchiveActions({ id, name, canDelete }: { id: string; name: stri
           </button>
         </div>
       </dialog>
+    </>
+  );
+}
+
+export function ArchiveActions({ id, name, canDelete }: { id: string; name: string; canDelete: boolean }) {
+  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
+
+  async function runVerify() {
+    setVerify({ status: "running" });
+    try {
+      const response = await fetch(`/api/archives/${id}/verify`, { method: "POST" });
+      if (!response.ok) {
+        setVerify({ status: "failed", message: await responseError(response) });
+        return;
+      }
+      const result = (await response.json()) as VerifyResponse;
+      setVerify({ status: "done", ...result });
+    } catch (err) {
+      setVerify({ status: "failed", message: err instanceof Error ? err.message : "Verify failed." });
+    }
+  }
+
+  return (
+    <div className={styles.actions}>
+      <a className="btn" href={`/api/archives/${id}/download?format=original`} download>
+        Download Log
+      </a>
+      <a className="btn" href={`/api/archives/${id}/download?format=rat`} download>
+        Download .rat
+      </a>
+      <button type="button" className="btn" onClick={runVerify} disabled={verify.status === "running"}>
+        {verify.status === "running" && <span className={styles.spinner} aria-hidden="true" />}
+        Verify
+      </button>
+      {canDelete && <DeleteArchive id={id} name={name} />}
+
+      <p className={styles.result} aria-live="polite">
+        {verify.status === "done" && (
+          <span className={verify.ok ? styles.ok : styles.bad}>
+            {verify.ok ? "✓ " : "✗ "}
+            {verify.message} {formatMs(verify.ms)}
+          </span>
+        )}
+        {verify.status === "failed" && <span className={styles.bad}>{verify.message}</span>}
+      </p>
     </div>
   );
 }

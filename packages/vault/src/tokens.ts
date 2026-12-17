@@ -44,9 +44,9 @@ export class TokenStore {
   }
 
   private write(tokens: IngestToken[]): void {
-    const tmp = `${this.file}.${randomUUID()}`;
-    fs.writeFileSync(tmp, JSON.stringify(tokenFileSchema.parse(tokens), null, 2), { flag: "wx", mode: 0o600 });
-    fs.renameSync(tmp, this.file);
+    const partialFile = `${this.file}.${randomUUID()}`;
+    fs.writeFileSync(partialFile, JSON.stringify(tokenFileSchema.parse(tokens), null, 2), { flag: "wx", mode: 0o600 });
+    fs.renameSync(partialFile, this.file);
   }
 
   /** Returns the secret token once. It can't be read back later. */

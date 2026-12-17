@@ -42,9 +42,9 @@ export class RetentionStore {
 
   set(team: string, rule: TeamRetention): void {
     const all = { ...this.read(), [team]: teamRetentionSchema.parse(rule) };
-    const tmp = `${this.file}.${randomUUID()}`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { flag: "wx" });
-    fs.renameSync(tmp, this.file);
+    const partialFile = `${this.file}.${randomUUID()}`;
+    fs.writeFileSync(partialFile, JSON.stringify(all, null, 2), { flag: "wx" });
+    fs.renameSync(partialFile, this.file);
   }
 }
 

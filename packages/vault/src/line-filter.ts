@@ -25,10 +25,13 @@ export interface LineFilter {
   ignoreCase: boolean;
 }
 
+/** `+0530` style offsets, which Date.parse needs as `+05:30`. */
+const COMPACT_OFFSET_LENGTH = 5;
+
 /** Milliseconds since the epoch for an ISO 8601 time. A time with no zone is read as UTC. */
 function isoMs(match: RegExpExecArray): number {
   const [, y, mo, d, h, mi, s, frac, zone] = match;
-  const zoneText = zone === undefined || zone === "Z" ? "Z" : zone.length === 5 ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone;
+  const zoneText = zone === undefined || zone === "Z" ? "Z" : zone.length === COMPACT_OFFSET_LENGTH ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone;
   const fraction = frac ? `.${frac.slice(1, 4)}` : "";
   return Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}${fraction}${zoneText}`);
 }
