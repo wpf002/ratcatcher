@@ -60,35 +60,13 @@ const FIRST_DASH = UUID_DASHES[0];
 const HEX_DIGIT = new Uint8Array(256);
 for (const c of "0123456789abcdefABCDEF") HEX_DIGIT[c.charCodeAt(0)] = 1;
 
-function isUuidAt(line: string, start: number): boolean {
-  if (start < 0 || start + UUID_LENGTH > line.length) return false;
+function isUuidAt(text: string, start: number, lineEnd: number): boolean {
+  if (start + UUID_LENGTH > lineEnd) return false;
   for (let i = 0; i < UUID_LENGTH; i++) {
-    const c = line.charCodeAt(start + i);
+    const c = text.charCodeAt(start + i);
     if (UUID_DASHES.includes(i) ? c !== DASH : !HEX_DIGIT[c]) return false;
   }
   return true;
-}
-
-/**
- * Character ranges of UUIDs in the line, leftmost first and never overlapping. A UUID piece can be
- * all letters ("dfab"), and without this check it would count as fixed text and split one pattern
- * into thousands of rare ones. Lines without a dash cost one indexOf.
- */
-function uuidSpans(line: string): number[] {
-  const spans: number[] = [];
-  let end = 0;
-  for (let at = line.indexOf("-"); at >= 0; at = line.indexOf("-", at + 1)) {
-    const start = at - FIRST_DASH;
-    if (start < end || !isUuidAt(line, start)) continue;
-    end = start + UUID_LENGTH;
-    spans.push(start, end);
-  }
-  return spans;
-}
-
-function inSpans(spans: number[], at: number): boolean {
-  for (let i = 0; i < spans.length; i += 2) if (at >= spans[i] && at < spans[i + 1]) return true;
-  return false;
 }
 
 /** Word characters split into letters and digits, so one pass over a word says whether it holds a digit. */
@@ -104,58 +82,152 @@ const COLON = 58;
  * A one-word JSON string value (`"user":"alice"`). Words like these vary from line to line without
  * a digit in them, and as fixed text every user or service name would start its own pattern.
  * Logfmt's `user=alice` is left alone: on HealthApp it cost 8% because many `=` words are constant.
+ * Lines in a block are separated by newlines, so the check never reaches into the line before or after.
  */
-function isFieldValue(line: string, start: number, end: number): boolean {
+function isFieldValue(text: string, start: number, end: number): boolean {
   return (
-    line.charCodeAt(start - 1) === QUOTE &&
-    line.charCodeAt(start - 2) === COLON &&
-    line.charCodeAt(start - 3) === QUOTE &&
-    line.charCodeAt(end) === QUOTE
+    text.charCodeAt(start - 1) === QUOTE &&
+    text.charCodeAt(start - 2) === COLON &&
+    text.charCodeAt(start - 3) === QUOTE &&
+    text.charCodeAt(end) === QUOTE
   );
 }
 
 /**
- * First guess: any word containing a digit, inside a UUID, or standing alone as a field's value is
- * a value. Everything else is fixed.
+ * Lines as offsets into one string: line i runs from starts[i] up to its newline at starts[i + 1] - 1.
+ * Scanning one flat string is faster than scanning the sliced strings `split` returns.
  */
-function skeleton(line: string): string | null {
-  const spans = uuidSpans(line);
-  const end = line.length;
-  let key = "";
-  let i = 0;
-  let copied = 0;
-  let tokens = 0;
-  while (i < end) {
-    if (++tokens > MAX_TOKENS) return null;
-    if (!WORD[line.charCodeAt(i)]) {
-      do i++;
-      while (i < end && !WORD[line.charCodeAt(i)]);
-      continue;
-    }
-    const start = i;
-    let classes = 0;
-    let wordClass: number;
-    while (i < end && (wordClass = WORD_CLASS[line.charCodeAt(i)]) !== 0) {
-      classes |= wordClass;
-      i++;
-    }
-    if (classes & DIGIT_CLASS || inSpans(spans, start) || isFieldValue(line, start, i)) {
-      key += line.slice(copied, start) + SLOT;
-      copied = i;
-    }
-  }
-  return key + line.slice(copied);
+export interface LineIndex {
+  text: string;
+  starts: Int32Array;
 }
 
-/** Skeletons are keyed on raw text, so a line that itself contains \x11 needs care. */
-function skeletonParts(line: string): Part[] {
-  const spans = uuidSpans(line);
-  let at = 0;
-  return tokenize(line).map((t) => {
-    const start = at;
+/** Indexes the lines in the first `length` characters of `text`. */
+export function indexLines(text: string, length: number): LineIndex {
+  let count = 1;
+  for (let at = text.indexOf("\n"); at >= 0 && at < length; at = text.indexOf("\n", at + 1)) count++;
+  const starts = new Int32Array(count + 1);
+  for (let line = 1, at = text.indexOf("\n"); line < count; at = text.indexOf("\n", at + 1)) starts[line++] = at + 1;
+  starts[count] = length + 1;
+  return { text, starts };
+}
+
+const FNV_OFFSET = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+/** Stands for a value word in a skeleton's hash. It is outside the range of a latin1 character. */
+const VALUE_MARK = 0x100;
+
+/**
+ * A line's skeleton: the line with its value words taken out. The first guess at the values: any
+ * word containing a digit, inside a UUID, or standing alone as a field's value. Everything else is
+ * fixed. Two lines share a skeleton when their fixed text matches piece for piece.
+ *
+ * Scanning builds no string. It records where the value words sit and hashes the fixed text, so a
+ * line whose skeleton was already seen costs one scan and one comparison.
+ */
+class SkeletonScanner {
+  /** Start and end of each value word in the last line scanned. */
+  readonly values = new Int32Array(2 * MAX_TOKENS);
+  valueCount = 0;
+  hash = 0;
+
+  /**
+   * Returns false when the line has too many tokens to template.
+   *
+   * UUIDs are found where they are checked: a dash in a gap may close a UUID's first piece, and a word
+   * starting at a UUID or inside the last one found is a value. A UUID piece can be all letters ("dfab"),
+   * and as fixed text it would split one pattern into thousands of rare ones.
+   */
+  scan(text: string, lineStart: number, lineEnd: number): boolean {
+    const values = this.values;
+    let valueCount = 0;
+    let hash = FNV_OFFSET;
+    let i = lineStart;
+    let tokens = 0;
+    let uuidEnd = lineStart;
+    while (i < lineEnd) {
+      if (++tokens > MAX_TOKENS) return false;
+      let c = text.charCodeAt(i);
+      if (!WORD[c]) {
+        do {
+          hash = Math.imul(hash ^ c, FNV_PRIME);
+          if (c === DASH) {
+            const start = i - FIRST_DASH;
+            if (start >= uuidEnd && isUuidAt(text, start, lineEnd)) uuidEnd = start + UUID_LENGTH;
+          }
+          c = text.charCodeAt(++i);
+        } while (i < lineEnd && !WORD[c]);
+        continue;
+      }
+      const start = i;
+      let classes = 0;
+      let wordHash = hash;
+      let wordClass: number;
+      while (i < lineEnd && (wordClass = WORD_CLASS[(c = text.charCodeAt(i))]) !== 0) {
+        classes |= wordClass;
+        wordHash = Math.imul(wordHash ^ c, FNV_PRIME);
+        i++;
+      }
+      if (
+        classes & DIGIT_CLASS ||
+        start < uuidEnd ||
+        (text.charCodeAt(start + FIRST_DASH) === DASH && isUuidAt(text, start, lineEnd)) ||
+        isFieldValue(text, start, i)
+      ) {
+        values[2 * valueCount] = start;
+        values[2 * valueCount + 1] = i;
+        valueCount++;
+        hash = Math.imul(hash ^ VALUE_MARK, FNV_PRIME);
+      } else hash = wordHash;
+    }
+    this.valueCount = valueCount;
+    this.hash = hash;
+    return true;
+  }
+
+  /** Whether the line just scanned has the same fixed text, piece for piece, as an earlier one. */
+  matches(text: string, lineStart: number, lineEnd: number, earlier: Skeleton): boolean {
+    const count = this.valueCount;
+    if (count * 2 !== earlier.values.length) return false;
+    let at = lineStart;
+    let other = earlier.start;
+    for (let v = 0; v <= count; v++) {
+      const pieceEnd = v < count ? this.values[2 * v] : lineEnd;
+      const otherEnd = v < count ? earlier.values[2 * v] : earlier.end;
+      if (pieceEnd - at !== otherEnd - other) return false;
+      for (; at < pieceEnd; at++, other++) if (text.charCodeAt(at) !== text.charCodeAt(other)) return false;
+      if (v < count) {
+        at = this.values[2 * v + 1];
+        other = earlier.values[2 * v + 1];
+      }
+    }
+    return true;
+  }
+
+  /** The line just scanned, kept for later comparisons. */
+  keep(lineStart: number, lineEnd: number): Skeleton {
+    return { start: lineStart, end: lineEnd, values: this.values.slice(0, 2 * this.valueCount) };
+  }
+}
+
+/** A line, as offsets into the block's text, and where its value words sit. */
+interface Skeleton {
+  start: number;
+  end: number;
+  values: Int32Array;
+}
+
+function skeletonParts(text: string, { start, end, values }: Skeleton): Part[] {
+  let at = start;
+  let next = 0;
+  return tokenize(text.slice(start, end)).map((t) => {
+    const tokenStart = at;
     at += t.text.length;
-    const value = t.word && (hasDigit(t.text) || inSpans(spans, start) || isFieldValue(line, start, at));
-    return { word: t.word, text: value ? null : t.text };
+    if (t.word && values[next] === tokenStart) {
+      next += 2;
+      return { word: true, text: null };
+    }
+    return { word: t.word, text: t.text };
   });
 }
 
@@ -195,26 +267,32 @@ function generalize(group: Part[][]): void {
   for (const t of group) for (const p of varying) t[p] = { word: true, text: null };
 }
 
-export function buildTemplates(lines: string[]): { templates: Template[]; ids: Uint32Array } {
-  const first = new Map<string, number>();
-  const raw: Part[][] = [];
-  const rough = new Int32Array(lines.length);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    let key = skeleton(line);
-    if (key === null) {
+export function buildTemplates({ text, starts }: LineIndex): { templates: Template[]; ids: Uint32Array } {
+  const count = starts.length - 1;
+  const scanner = new SkeletonScanner();
+  const kept: Skeleton[] = [];
+  /** First pattern with each hash; later ones with the same hash chain through `sameHash`. */
+  const byHash = new Map<number, number>();
+  const sameHash: number[] = [];
+  const rough = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const lineStart = starts[i];
+    const lineEnd = starts[i + 1] - 1;
+    if (!scanner.scan(text, lineStart, lineEnd)) {
       rough[i] = -1;
       continue;
     }
-    if (line.includes(SLOT)) key = ESC + keyOf(skeletonParts(line));
-    let id = first.get(key);
-    if (id === undefined) {
-      id = raw.length;
-      first.set(key, id);
-      raw.push(skeletonParts(line));
+    let id = byHash.get(scanner.hash) ?? -1;
+    while (id >= 0 && !scanner.matches(text, lineStart, lineEnd, kept[id])) id = sameHash[id];
+    if (id < 0) {
+      id = kept.length;
+      kept.push(scanner.keep(lineStart, lineEnd));
+      sameHash.push(byHash.get(scanner.hash) ?? -1);
+      byHash.set(scanner.hash, id);
     }
     rough[i] = id;
   }
+  const raw = kept.map((line) => skeletonParts(text, line));
 
   const shapes = new Map<string, Part[][]>();
   for (const parts of raw) {
@@ -243,8 +321,8 @@ export function buildTemplates(lines: string[]): { templates: Template[]; ids: U
     return id;
   };
   const remap = new Int32Array(raw.length).fill(-1);
-  const ids = new Uint32Array(lines.length);
-  for (let i = 0; i < lines.length; i++) {
+  const ids = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
     const r = rough[i];
     if (r < 0) ids[i] = intern([TAIL]);
     else {
@@ -256,15 +334,29 @@ export function buildTemplates(lines: string[]): { templates: Template[]; ids: U
 }
 
 const TAIL: Part = { word: false, text: null, tail: true };
-const label = (p: Part) => (p.tail ? "t" : p.text === null ? "v" : "s" + p.text);
 
+/** Child links per node: fixed text by its text, and at most one value child and one tail child. */
 class Trie {
-  private next = new Map<string, number>();
+  private textChildren: (Map<string, number> | undefined)[] = [undefined];
+  private valueChild: number[] = [0];
+  private tailChild: number[] = [0];
   step(from: number, p: Part): number {
-    const key = from + "|" + label(p);
-    let n = this.next.get(key);
-    if (n === undefined) this.next.set(key, (n = this.next.size + 1));
-    return n;
+    if (p.text !== null) {
+      let children = this.textChildren[from];
+      if (children === undefined) this.textChildren[from] = children = new Map();
+      let n = children.get(p.text);
+      if (n === undefined) children.set(p.text, (n = this.addNode()));
+      return n;
+    }
+    const links = p.tail ? this.tailChild : this.valueChild;
+    if (links[from] === 0) links[from] = this.addNode();
+    return links[from];
+  }
+  private addNode(): number {
+    this.textChildren.push(undefined);
+    this.valueChild.push(0);
+    this.tailChild.push(0);
+    return this.valueChild.length - 1;
   }
 }
 

@@ -129,6 +129,18 @@ test("upper-case, letter-only and back-to-back UUIDs stay values, so lines keep 
   assert.equal(seg.info().templates, 1);
 });
 
+test("a field value or UUID check never looks across a line break", () => {
+  const r = rng(17);
+  const lines: string[] = [];
+  for (let i = 0; i < 200; i++) {
+    lines.push(`{"user":"`, `${["alice", "bob"][r(2)]}" ok`, `id ${["abcdefab", "fedcbafe"][r(2)]}`, "-dddd-eeee-ffff-abcdefabcdef x");
+  }
+  const raw = b(lines.join("\n") + "\n");
+  const seg = new Segment(encodeSegment(raw, "fast", "structured"), raw.length);
+  assert.ok(seg.decode().equals(raw));
+  assert.equal(seg.info().templates, 6);
+});
+
 test("JSON logs with word values share a few patterns and search like grep", () => {
   const r = rng(11);
   const services = ["api", "checkout", "search", "auth"];

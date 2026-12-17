@@ -1,7 +1,7 @@
 import { ArchiveError, ByteReader, ByteWriter, fromPlanes, toPlanes } from "./bytes.ts";
 import { ColumnDecoder, ColumnEncoder, type Op, tester } from "./columns.ts";
 import { expand, type Level, probeSize, squeeze, StreamReader, StreamWriter } from "./streams.ts";
-import { assignColumns, buildTemplates, decodeTemplate, encodeTemplate, type Template } from "./templates.ts";
+import { assignColumns, buildTemplates, decodeTemplate, encodeTemplate, indexLines, type Template } from "./templates.ts";
 import { foldAscii, type Token, tokenize, WORD } from "./tokenize.ts";
 import { buildUuidPool } from "./uuid-pool.ts";
 
@@ -59,16 +59,17 @@ export function encodeSegment(raw: Buffer, level: Level, layout: "auto" | "struc
 function encodeStructured(raw: Buffer, level: Level): Buffer {
   const text = raw.toString("latin1");
   const endsNl = text.endsWith("\n");
-  const lines = (endsNl ? text.slice(0, -1) : text).split("\n");
+  const lines = indexLines(text, endsNl ? text.length - 1 : text.length);
+  const lineCount = lines.starts.length - 1;
   const { templates, ids } = buildTemplates(lines);
   const { slots, users } = assignColumns(templates);
 
   const values: string[][] = users.map(() => []);
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0; i < lineCount; i++) {
     const parts = templates[ids[i]];
     const cols = slots[ids[i]];
-    const line = lines[i];
-    let at = 0;
+    const lineEnd = lines.starts[i + 1] - 1;
+    let at = lines.starts[i];
     for (let p = 0, s = 0; s < cols.length; p++) {
       const { text: fixed, tail } = parts[p];
       if (fixed !== null) {
@@ -76,16 +77,16 @@ function encodeStructured(raw: Buffer, level: Level): Buffer {
         continue;
       }
       const start = at;
-      if (tail) at = line.length;
-      else while (at < line.length && WORD[line.charCodeAt(at)]) at++;
-      values[cols[s++]].push(line.slice(start, at));
+      if (tail) at = lineEnd;
+      else while (at < lineEnd && WORD[text.charCodeAt(at)]) at++;
+      values[cols[s++]].push(text.slice(start, at));
     }
   }
 
   const head = new ByteWriter();
   const streams = new StreamWriter(level);
   head.byte(endsNl ? 1 : 0);
-  head.uint(lines.length);
+  head.uint(lineCount);
   head.uint(templates.length);
   head.str(templates.map(encodeTemplate).join("\n"));
   head.uint(streams.add(toPlanes(Float64Array.from(ids))));
