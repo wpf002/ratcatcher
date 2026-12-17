@@ -57,8 +57,20 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
  * Character ranges of UUIDs in the line. A UUID piece can be all letters ("dfab"), and without
  * this check it would count as fixed text and split one pattern into thousands of rare ones.
  */
+const DASH = 45;
+/** Dash offsets inside a UUID, measured from its first dash. */
+const LATER_DASHES = [5, 10, 15];
+
+/** Most lines with dashes hold dates, not UUIDs; checking dash spacing first skips the regex for them. */
+function mayHoldUuid(line: string): boolean {
+  for (let at = line.indexOf("-"); at >= 0; at = line.indexOf("-", at + 1)) {
+    if (LATER_DASHES.every((d) => line.charCodeAt(at + d) === DASH)) return true;
+  }
+  return false;
+}
+
 function uuidSpans(line: string): number[] {
-  if (!line.includes("-")) return [];
+  if (!mayHoldUuid(line)) return [];
   const spans: number[] = [];
   for (const m of line.matchAll(UUID)) spans.push(m.index, m.index + m[0].length);
   return spans;

@@ -129,8 +129,10 @@ Every block is unpacked and compared while packing. If one byte differs, nothing
 | `packages/engine/src/tokenize.ts` | Splits lines into words and gaps |
 | `packages/engine/src/templates.ts` | Finds patterns and assigns columns |
 | `packages/engine/src/columns.ts` | Stores, reads and matches columns |
+| `packages/engine/src/uuid-pool.ts` | One shared UUID list per block |
 | `packages/engine/src/segment.ts` | One block: encode, decode, search |
 | `packages/engine/src/archive.ts` | File format, checksums, multi-block search |
+| `packages/engine/src/pack-pool.ts`, `pack-worker.ts` | Packs blocks on worker threads |
 | `packages/engine/src/cli.ts` | The `rat` command |
 | `packages/engine/src/bench.ts` | Comparison with gzip, zstd and xz |
 | `packages/vault/src/vault.ts` | Stores archives on disk, measures baselines, verify, delete |

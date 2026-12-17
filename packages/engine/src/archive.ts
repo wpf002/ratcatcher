@@ -4,7 +4,8 @@ import fs from "node:fs";
 import type { Writable } from "node:stream";
 import zlib from "node:zlib";
 import { ArchiveError, ByteReader, ByteWriter } from "./bytes.ts";
-import { encodeSegment, type Query, Segment } from "./segment.ts";
+import { BlockPool, encodeBlock } from "./pack-pool.ts";
+import { type Query, Segment } from "./segment.ts";
 import type { Level } from "./streams.ts";
 
 const MAGIC = Buffer.from("RATC\x01", "latin1");
@@ -57,7 +58,28 @@ function countNewlines(buf: Buffer): number {
   return n;
 }
 
-/** Compress `input` into `out`. Every block is unpacked and compared before it is written. */
+interface BlockMeta {
+  raw: number;
+  newlines: number;
+  crc: number;
+  lastByte: number;
+}
+type Outcome = { ok: true; data: Buffer } | { ok: false; error: unknown };
+interface InFlight {
+  meta: BlockMeta;
+  outcome: Promise<Outcome>;
+}
+
+const settle = (data: Promise<Buffer>): Promise<Outcome> =>
+  data.then(
+    (d): Outcome => ({ ok: true, data: d }),
+    (error: unknown): Outcome => ({ ok: false, error }),
+  );
+
+/**
+ * Compress `input` into `out`. Every block is unpacked and compared before it is written. Inputs
+ * of two or more blocks are encoded on worker threads, several blocks at once, and written in order.
+ */
 export async function pack(input: AsyncIterable<Buffer>, out: Writable, opts: PackOptions = {}): Promise<PackResult> {
   const level = opts.level ?? "default";
   const size = Math.min(Math.max(opts.blockSize ?? BLOCK, 1), BLOCK_CAP);
@@ -72,23 +94,50 @@ export async function pack(input: AsyncIterable<Buffer>, out: Writable, opts: Pa
     packedBytes += buf.length;
     if (!out.write(buf)) await once(out, "drain");
   };
-  await write(MAGIC);
-  for await (const raw of blocks(input, size)) {
-    const data = encodeSegment(raw, level);
-    if (!new Segment(data, raw.length).decode().equals(raw)) {
-      throw new Error("Self-check failed: a block did not unpack to the same bytes. Nothing was saved.");
-    }
-    const nl = countNewlines(raw);
-    table.uint(data.length);
-    table.uint(raw.length);
-    table.uint(nl);
-    table.uint(zlib.crc32(raw));
+  const metaOf = (raw: Buffer): BlockMeta => {
     sha.update(raw);
-    await write(data);
+    return { raw: raw.length, newlines: countNewlines(raw), crc: zlib.crc32(raw), lastByte: raw[raw.length - 1] };
+  };
+  const inFlight: InFlight[] = [];
+  const writeOldest = async () => {
+    const { meta, outcome } = inFlight.shift()!;
+    const done = await outcome;
+    if (!done.ok) throw done.error;
+    table.uint(done.data.length);
+    table.uint(meta.raw);
+    table.uint(meta.newlines);
+    table.uint(meta.crc);
+    await write(done.data);
     count++;
-    rawBytes += raw.length;
-    newlines += nl;
-    lastByte = raw[raw.length - 1];
+    rawBytes += meta.raw;
+    newlines += meta.newlines;
+    lastByte = meta.lastByte;
+  };
+
+  await write(MAGIC);
+  let pool: BlockPool | null = null;
+  let held: Buffer | null = null;
+  try {
+    for await (const raw of blocks(input, size)) {
+      if (!pool && !held) {
+        held = raw;
+        continue;
+      }
+      pool ??= new BlockPool();
+      const workers = pool;
+      for (const block of held ? [held, raw] : [raw]) {
+        inFlight.push({ meta: metaOf(block), outcome: settle(workers.encode(block, level)) });
+      }
+      held = null;
+      while (inFlight.length > workers.size) await writeOldest();
+    }
+    if (held) {
+      const meta = metaOf(held);
+      inFlight.push({ meta, outcome: Promise.resolve({ ok: true, data: encodeBlock(held, level) }) });
+    }
+    while (inFlight.length > 0) await writeOldest();
+  } finally {
+    await pool?.close();
   }
   const foot = new ByteWriter();
   foot.uint(count);
