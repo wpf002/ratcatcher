@@ -5,6 +5,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { loadVaultConfig } from "../src/config.ts";
+import { createExclusive } from "../src/exclusive.ts";
 import { cleanName, isArchiveId } from "../src/meta.ts";
 import { archiveWeissman, compressionRatio, summarize, weissmanScore } from "../src/score.ts";
 import { searchQuerySchema, searchVault } from "../src/search.ts";
@@ -201,4 +202,36 @@ test("config resolves the data folder and rejects a bad upload limit", () => {
   assert.equal(loadVaultConfig({ RAT_DATA_DIR: "/tmp/x" }).dataDir, "/tmp/x");
   assert.equal(loadVaultConfig({ RAT_MAX_UPLOAD_MB: "2" }).maxUploadBytes, 2 * 1024 * 1024);
   assert.throws(() => loadVaultConfig({ RAT_MAX_UPLOAD_MB: "-1" }), /Invalid vault configuration/);
+});
+
+test("timed jobs never overlap, and a failed job does not block the next", async () => {
+  const exclusive = createExclusive();
+  const log: string[] = [];
+  const job = (name: string, ms: number, fail = false) =>
+    exclusive(async () => {
+      log.push(`start ${name}`);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      log.push(`end ${name}`);
+      if (fail) throw new Error(name);
+      return name;
+    });
+  const results = await Promise.allSettled([job("a", 20), job("b", 5, true), job("c", 1)]);
+  assert.deepEqual(log, ["start a", "end a", "start b", "end b", "start c", "end c"]);
+  assert.deepEqual(
+    results.map((r) => (r.status === "fulfilled" ? r.value : (r.reason as Error).message)),
+    ["a", "b", "c"],
+  );
+});
+
+test("concurrent uploads each come back whole with baselines measured", async () => {
+  const { vault, errors } = freshVault();
+  const texts = [sampleLog(3000), sampleLog(2000), sampleLog(1000)];
+  const metas = await Promise.all(texts.map((t, i) => vault.ingest(fromText(t), { name: `log${i}.log`, level: "fast" })));
+  await vault.settled();
+  assert.deepEqual(errors, []);
+  for (const [i, meta] of metas.entries()) {
+    assert.equal(meta.rawBytes, Buffer.byteLength(texts[i]));
+    const stored = vault.list().archives.find((m) => m.id === meta.id);
+    assert.ok(stored?.baselines && stored.baselines.gzip.bytes > 0 && stored.baselines.zstd.bytes > 0);
+  }
 });

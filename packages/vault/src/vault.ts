@@ -5,8 +5,9 @@ import { performance } from "node:perf_hooks";
 import { Readable, Transform, Writable } from "node:stream";
 import { finished, pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
-import { Archive, pack, type Level, type SegmentInfo } from "@ratcatcher/engine";
+import { Archive, pack, type Level, type PackResult, type SegmentInfo } from "@ratcatcher/engine";
 import type { VaultConfig } from "./config.ts";
+import { createExclusive } from "./exclusive.ts";
 import { type ArchiveMeta, archiveMetaSchema, type Baseline, cleanName, isArchiveId } from "./meta.ts";
 
 export type VaultErrorCode = "not_found" | "too_large" | "invalid";
@@ -79,12 +80,27 @@ async function timedBaseline(rawPath: string, compressor: Transform): Promise<Ba
   return { bytes: counter.bytes, ms: performance.now() - started };
 }
 
+async function packTimed(rawPath: string, ratPath: string, level: Level): Promise<{ packed: PackResult; packMs: number }> {
+  const started = performance.now();
+  const out = fs.createWriteStream(ratPath, { flags: "wx" });
+  const packed = await pack(fs.createReadStream(rawPath, { highWaterMark: READ_CHUNK }), out, { level }).catch(
+    (err: unknown) => {
+      out.destroy();
+      throw err;
+    },
+  );
+  out.end();
+  await finished(out);
+  return { packed, packMs: performance.now() - started };
+}
+
 export type BackgroundErrorHandler = (err: unknown, context: { archiveId: string; task: string }) => void;
 
 export class Vault {
   readonly config: VaultConfig;
   private readonly onBackgroundError: BackgroundErrorHandler;
   private readonly measuring = new Map<string, Promise<void>>();
+  private readonly timed = createExclusive();
 
   constructor(config: VaultConfig, options: { onBackgroundError: BackgroundErrorHandler }) {
     this.config = config;
@@ -231,16 +247,7 @@ export class Vault {
       );
       if (rawBytes === 0) throw new VaultError("invalid", "The file is empty.");
 
-      const started = performance.now();
-      const out = fs.createWriteStream(ratTmp, { flags: "wx" });
-      const packed = await pack(fs.createReadStream(rawPath, { highWaterMark: READ_CHUNK }), out, {
-        level: options.level,
-      }).catch((err: unknown) => {
-        out.destroy();
-        throw err;
-      });
-      out.end();
-      await finished(out);
+      const { packed, packMs } = await this.timed(() => packTimed(rawPath, ratTmp, options.level));
 
       const meta: ArchiveMeta = {
         id,
@@ -250,7 +257,7 @@ export class Vault {
         rawBytes: packed.rawBytes,
         packedBytes: packed.packedBytes,
         lines: packed.lines,
-        packMs: performance.now() - started,
+        packMs,
         baselines: null,
       };
       fs.renameSync(ratTmp, this.pathFor(id, "rat"));
@@ -270,10 +277,12 @@ export class Vault {
 
   private async measureBaselines(meta: ArchiveMeta, rawPath: string): Promise<void> {
     try {
-      const gzip = await timedBaseline(rawPath, zlib.createGzip({ level: GZIP_LEVEL }));
-      const zstd = await timedBaseline(
-        rawPath,
-        zlib.createZstdCompress({ params: { [zlib.constants.ZSTD_c_compressionLevel]: ZSTD_LEVEL } }),
+      const gzip = await this.timed(() => timedBaseline(rawPath, zlib.createGzip({ level: GZIP_LEVEL })));
+      const zstd = await this.timed(() =>
+        timedBaseline(
+          rawPath,
+          zlib.createZstdCompress({ params: { [zlib.constants.ZSTD_c_compressionLevel]: ZSTD_LEVEL } }),
+        ),
       );
       // The archive may have been deleted while this ran.
       if (!fs.existsSync(this.pathFor(meta.id, "json"))) return;
