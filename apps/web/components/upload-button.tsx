@@ -30,7 +30,7 @@ export function UploadButton({ label = "Upload" }: { label?: string }) {
     <div className={styles.group} ref={groupRef}>
       <button
         type="button"
-        className={`btn btn-primary ${styles.main} ${pulsing ? "pulse" : ""}`}
+        className={`btn btn-primary ${pulsing ? "pulse" : ""}`}
         onClick={() => {
           setPulsing(true);
           openPicker();
@@ -44,14 +44,18 @@ export function UploadButton({ label = "Upload" }: { label?: string }) {
       </button>
       <button
         type="button"
-        className={`btn btn-primary ${styles.toggle}`}
-        aria-label="Pack level"
+        className={`btn ${styles.toggle}`}
+        aria-label="Pack Level"
+        title="Pack Level"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
       >
-        <svg className={styles.chevron} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 4h11M2.5 8h11M2.5 12h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="5.5" cy="4" r="1.6" fill="var(--btn-bg)" stroke="currentColor" strokeWidth="1.5" />
+          <circle cx="10.5" cy="8" r="1.6" fill="var(--btn-bg)" stroke="currentColor" strokeWidth="1.5" />
+          <circle cx="7" cy="12" r="1.6" fill="var(--btn-bg)" stroke="currentColor" strokeWidth="1.5" />
         </svg>
       </button>
       {open && (

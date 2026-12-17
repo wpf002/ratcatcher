@@ -1,27 +1,17 @@
 .group {
   position: relative;
   display: inline-flex;
-}
-
-.main {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+  gap: var(--space-2);
 }
 
 .toggle {
-  min-width: 44px;
-  padding: 0 var(--space-3);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: 1px solid var(--accent-hover);
+  min-width: 36px;
+  padding: 0;
 }
 
-.chevron {
-  transition: transform 200ms var(--ease-out);
-}
-
-.toggle[aria-expanded="true"] .chevron {
-  transform: rotate(180deg);
+.toggle[aria-expanded="true"] {
+  --btn-border: var(--accent-line);
+  --btn-fg: var(--accent);
 }
 
 .menu {
@@ -108,6 +98,10 @@
 }
 
 @media (max-width: 900px) {
+  .toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .menu {
     left: auto;
     right: 0;
