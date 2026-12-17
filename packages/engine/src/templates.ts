@@ -51,28 +51,38 @@ export function decodeTemplate(s: string): Template {
   return parts;
 }
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-
-/**
- * Character ranges of UUIDs in the line. A UUID piece can be all letters ("dfab"), and without
- * this check it would count as fixed text and split one pattern into thousands of rare ones.
- */
 const DASH = 45;
-/** Dash offsets inside a UUID, measured from its first dash. */
-const LATER_DASHES = [5, 10, 15];
+/** Where the dashes sit inside a UUID, counted from its first character. */
+const UUID_DASHES = [8, 13, 18, 23];
+const UUID_LENGTH = 36;
+const FIRST_DASH = UUID_DASHES[0];
 
-/** Most lines with dashes hold dates, not UUIDs; checking dash spacing first skips the regex for them. */
-function mayHoldUuid(line: string): boolean {
-  for (let at = line.indexOf("-"); at >= 0; at = line.indexOf("-", at + 1)) {
-    if (LATER_DASHES.every((d) => line.charCodeAt(at + d) === DASH)) return true;
+const HEX_DIGIT = new Uint8Array(256);
+for (const c of "0123456789abcdefABCDEF") HEX_DIGIT[c.charCodeAt(0)] = 1;
+
+function isUuidAt(line: string, start: number): boolean {
+  if (start < 0 || start + UUID_LENGTH > line.length) return false;
+  for (let i = 0; i < UUID_LENGTH; i++) {
+    const c = line.charCodeAt(start + i);
+    if (UUID_DASHES.includes(i) ? c !== DASH : !HEX_DIGIT[c]) return false;
   }
-  return false;
+  return true;
 }
 
+/**
+ * Character ranges of UUIDs in the line, leftmost first and never overlapping. A UUID piece can be
+ * all letters ("dfab"), and without this check it would count as fixed text and split one pattern
+ * into thousands of rare ones. Lines without a dash cost one indexOf.
+ */
 function uuidSpans(line: string): number[] {
-  if (!mayHoldUuid(line)) return [];
   const spans: number[] = [];
-  for (const m of line.matchAll(UUID)) spans.push(m.index, m.index + m[0].length);
+  let end = 0;
+  for (let at = line.indexOf("-"); at >= 0; at = line.indexOf("-", at + 1)) {
+    const start = at - FIRST_DASH;
+    if (start < end || !isUuidAt(line, start)) continue;
+    end = start + UUID_LENGTH;
+    spans.push(start, end);
+  }
   return spans;
 }
 
@@ -80,6 +90,12 @@ function inSpans(spans: number[], at: number): boolean {
   for (let i = 0; i < spans.length; i += 2) if (at >= spans[i] && at < spans[i + 1]) return true;
   return false;
 }
+
+/** Word characters split into letters and digits, so one pass over a word says whether it holds a digit. */
+const LETTER_CLASS = 1;
+const DIGIT_CLASS = 2;
+const WORD_CLASS = new Uint8Array(256);
+for (let c = 0; c < 256; c++) if (WORD[c]) WORD_CLASS[c] = hasDigit(String.fromCharCode(c)) ? DIGIT_CLASS : LETTER_CLASS;
 
 const QUOTE = 34;
 const COLON = 58;
@@ -104,20 +120,26 @@ function isFieldValue(line: string, start: number, end: number): boolean {
  */
 function skeleton(line: string): string | null {
   const spans = uuidSpans(line);
+  const end = line.length;
   let key = "";
   let i = 0;
   let copied = 0;
   let tokens = 0;
-  while (i < line.length) {
-    const start = i;
-    const kind = WORD[line.charCodeAt(i)];
-    let digit = false;
-    do {
-      const c = line.charCodeAt(i++);
-      if (c >= 48 && c <= 57) digit = true;
-    } while (i < line.length && WORD[line.charCodeAt(i)] === kind);
+  while (i < end) {
     if (++tokens > MAX_TOKENS) return null;
-    if (digit || (kind === 1 && (inSpans(spans, start) || isFieldValue(line, start, i)))) {
+    if (!WORD[line.charCodeAt(i)]) {
+      do i++;
+      while (i < end && !WORD[line.charCodeAt(i)]);
+      continue;
+    }
+    const start = i;
+    let classes = 0;
+    let wordClass: number;
+    while (i < end && (wordClass = WORD_CLASS[line.charCodeAt(i)]) !== 0) {
+      classes |= wordClass;
+      i++;
+    }
+    if (classes & DIGIT_CLASS || inSpans(spans, start) || isFieldValue(line, start, i)) {
       key += line.slice(copied, start) + SLOT;
       copied = i;
     }

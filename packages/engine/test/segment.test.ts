@@ -115,6 +115,20 @@ test("UUIDs shared across patterns are stored once and stay searchable", () => {
   }
 });
 
+test("upper-case, letter-only and back-to-back UUIDs stay values, so lines keep one pattern", () => {
+  const r = rng(13);
+  const letters = (n: number) => Array.from({ length: n }, () => "abcdef"[r(6)]).join("");
+  const letterUuid = () => [8, 4, 4, 4, 12].map(letters).join("-");
+  const lines = Array.from({ length: 3000 }, (_, i) => {
+    const id = i % 2 ? letterUuid().toUpperCase() : letterUuid();
+    return `job ${id}${letterUuid()} state done-ok`;
+  });
+  const raw = b(lines.join("\n") + "\n");
+  const seg = new Segment(encodeSegment(raw, "fast", "structured"), raw.length);
+  assert.ok(seg.decode().equals(raw));
+  assert.equal(seg.info().templates, 1);
+});
+
 test("JSON logs with word values share a few patterns and search like grep", () => {
   const r = rng(11);
   const services = ["api", "checkout", "search", "auth"];

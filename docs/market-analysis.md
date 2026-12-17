@@ -73,20 +73,20 @@ CLP 0.14.1 (`clp`, the text-log compressor) and Ratcatcher ran on the same five 
 
 | Log | CLP default (level 3) | CLP level 19 | Ratcatcher | Weissman: CLP 3 / CLP 19 / Ratcatcher |
 |---|---|---|---|---|
-| SSH.log | 18.0x | 24.1x | 88.1x | 1.20 / 1.11 / 4.76 |
-| HealthApp.log | 12.4x | 16.3x | 54.6x | 1.29 / 1.08 / 4.18 |
-| Zookeeper.log | 33.2x | 42.8x | 136.3x | 1.50 / 1.21 / 4.13 |
-| openstack_normal2.log | 13.0x | 15.5x | 29.8x | 1.17 / 0.87 / 1.88 |
+| SSH.log | 18.0x | 24.1x | 88.1x | 1.20 / 1.11 / 4.81 |
+| HealthApp.log | 12.4x | 16.3x | 54.6x | 1.29 / 1.08 / 4.20 |
+| Zookeeper.log | 33.2x | 42.8x | 136.3x | 1.50 / 1.21 / 4.12 |
+| openstack_normal2.log | 13.0x | 15.5x | 29.8x | 1.17 / 0.87 / 1.90 |
 | Apache.log | 14.8x | 17.3x | 51.6x | 0.66 / 0.54 / 1.68 |
-| All five | 15.7x | 20.0x | 54.7x | 1.17 / 1.06 / 3.25 |
+| All five | 15.7x | 20.0x | 54.7x | 1.17 / 1.06 / 3.27 |
 
 | Measure | CLP default | Ratcatcher |
 |---|---|---|
-| Pack time, all five | 0.97 s | 5.69 s |
+| Pack time, all five | 0.97 s | 5.38 s |
 | Search, SSH.log | 184 ms | 55 ms |
 | Search, the four smaller files | 8 to 24 ms | 35 to 48 ms |
 
-Ratcatcher's archives are 2.7x to 4.6x smaller than CLP's at its best level. CLP packs about 6x faster at its default level. Ratcatcher's search times include about 30 ms of Node start-up per command, which is most of its time on the small files.
+Ratcatcher's archives are 2.7x to 4.6x smaller than CLP's at its best level. CLP packs about 5.5x faster at its default level. Each of these files fits in one or two 32 MB blocks, so Ratcatcher can't spread them across cores. Ratcatcher's search times include about 30 ms of Node start-up per command, which is most of its time on the small files.
 
 CLP doesn't recognize `Jan  1` (a space-padded day) as a timestamp. From the year rollover in SSH.log onward, it treats each line as a continuation of the previous message, so a search returns 4,525 messages that hold the 19,406 matching lines. Ratcatcher has no message concept and returns lines.
 
@@ -96,12 +96,12 @@ CLP's JSON compressor (`clp-s`, same 0.14.1 release) and Ratcatcher ran on two o
 
 | Dataset | Size | gzip -9 | clp-s default | clp-s level 19 | Ratcatcher | Weissman: clp-s 19 / Ratcatcher |
 |---|---|---|---|---|---|---|
-| PostgreSQL, 1.0M records | 412 MB | 30.2x | 39.1x | 49.3x | 79.8x | 1.31 / 2.57 |
-| Elasticsearch, 14.0M records | 8.57 GB | 54.2x | 142.8x | 223.0x | 831.1x | 3.56 / 15.12 |
+| PostgreSQL, 1.0M records | 412 MB | 30.2x | 39.1x | 49.3x | 79.8x | 1.31 / 2.61 |
+| Elasticsearch, 14.0M records | 8.57 GB | 54.2x | 142.8x | 223.0x | 831.1x | 3.56 / 15.72 |
 
 | Measure | clp-s default | Ratcatcher |
 |---|---|---|
-| Pack time, Elasticsearch | 25.1 s | 49.8 s |
+| Pack time, Elasticsearch | 25.1 s | 33.1 s |
 | Field search, Elasticsearch (260,431 hits) | 1.45 s | 1.18 s |
 | Field search, PostgreSQL (4 hits) | 91 ms | 58 ms |
 | Restores the original bytes | No. Same records, but key spacing and order are rewritten | Yes |

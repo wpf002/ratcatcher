@@ -5,8 +5,11 @@ import type { Worker } from "node:worker_threads";
 import { encodeSegment, Segment } from "./segment.ts";
 import type { Level } from "./streams.ts";
 
-/** Each worker holds one raw block plus its column data, a few hundred MB at the 32 MB block size. */
-const MAX_WORKERS = 4;
+/** Peak memory per worker on 32 MB blocks: nine workers packing Elasticsearch logs peaked at 3.2 GB together. */
+const WORKER_MEMORY_BYTES = 400 * 1024 * 1024;
+/** Packing may use up to this share of the machine's (or container's) memory. */
+const PACK_MEMORY_SHARE = 0.5;
+const MAX_WORKERS = 16;
 const SELF_CHECK_FAILED = "Self-check failed: a block did not unpack to the same bytes. Nothing was saved.";
 
 export interface BlockJob {
@@ -21,6 +24,18 @@ export function encodeBlock(raw: Buffer, level: Level): Buffer {
   const data = encodeSegment(raw, level);
   if (!new Segment(data, raw.length).decode().equals(raw)) throw new Error(SELF_CHECK_FAILED);
   return data;
+}
+
+/** One worker per spare core, as many as fit in the memory share. */
+export function defaultPoolSize(cores = os.availableParallelism(), memoryBytes = availableMemory()): number {
+  const byMemory = Math.floor((memoryBytes * PACK_MEMORY_SHARE) / WORKER_MEMORY_BYTES);
+  return Math.max(1, Math.min(MAX_WORKERS, cores - 1, byMemory));
+}
+
+/** A container's memory limit when there is one, else the machine's. */
+function availableMemory(): number {
+  const limit = process.constrainedMemory();
+  return limit > 0 ? Math.min(limit, os.totalmem()) : os.totalmem();
 }
 
 /** The worker entry sits beside this file, as .ts under the test runner and .js once built. */
@@ -53,7 +68,7 @@ export class BlockPool {
   private nextId = 0;
   private failure: Error | null = null;
 
-  constructor(size = Math.min(MAX_WORKERS, Math.max(1, os.availableParallelism() - 1))) {
+  constructor(size = defaultPoolSize()) {
     this.size = size;
   }
 
