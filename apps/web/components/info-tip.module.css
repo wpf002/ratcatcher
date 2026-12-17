@@ -1,0 +1,55 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 12px/1 var(--font-text);
+  cursor: help;
+}
+
+.trigger:hover {
+  color: var(--text);
+  border-color: var(--field-border);
+}
+
+.bubble {
+  position: absolute;
+  right: -8px;
+  bottom: calc(100% + var(--space-2));
+  z-index: 30;
+  width: max-content;
+  max-width: min(300px, 80vw);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font: 400 13px/1.45 var(--font-text);
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+
+.wrap:hover .bubble,
+.trigger:focus-visible + .bubble {
+  opacity: 1;
+  transform: translateY(0);
+}

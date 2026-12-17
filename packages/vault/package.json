@@ -1,0 +1,18 @@
+{
+  "name": "@ratcatcher/vault",
+  "version": "0.1.0",
+  "description": "Stores Ratcatcher archives on disk with metadata, baselines and search",
+  "type": "module",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.18.0" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": { "@ratcatcher/engine": "workspace:*", "zod": "4.6.7" },
+  "devDependencies": { "@types/node": "22.20.8", "typescript": "5.9.3" }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ratcatcher-monorepo",
+  "private": true,
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "dev": "turbo run dev --filter=@ratcatcher/web",
+    "start": "pnpm --filter @ratcatcher/web start"
+  },
+  "devDependencies": { "turbo": "2.11.16" }
+}

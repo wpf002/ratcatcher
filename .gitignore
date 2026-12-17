@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.rat
+*.tmp-*
+.DS_Store
+.env
+.next/
+.turbo/
+data/
+next-env.d.ts
+*.tsbuildinfo
+.claude/

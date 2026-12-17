@@ -1,0 +1,19 @@
+{
+  "name": "@ratcatcher/engine",
+  "version": "0.1.0",
+  "description": "Lossless log compressor you can search without unpacking",
+  "type": "module",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.18.0" },
+  "bin": { "rat": "dist/cli.js" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "bench": "node src/bench.ts"
+  },
+  "devDependencies": { "@types/node": "22.20.8", "typescript": "5.9.3" }
+}
