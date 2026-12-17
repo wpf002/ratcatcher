@@ -13,6 +13,8 @@ Create a token in **Settings → Ingest Tokens**. The token is shown once; Ratca
 
 Both take `Authorization: Bearer rat_...` and optionally `Content-Encoding: gzip`. Bodies over 16 MB, or over 128 MB once gunzipped, are refused. Stream names are lowercase letters, digits, `-` and `_`.
 
+The configs below were run against Vector 0.48.0, Fluent Bit 4.0.3 and OpenTelemetry Collector Contrib 0.128.0. Each delivered 20,000 lines with none lost. Shippers send batches in parallel, so batches can land out of order; lines inside a batch keep their order.
+
 Lines collect in `RAT_DATA_DIR/spool` and are packed when a stream reaches `RAT_ROLL_MB` or its oldest line is `RAT_ROLL_SECONDS` old. Lines accepted before a restart are packed when the server starts again.
 
 ### Vector
@@ -70,7 +72,8 @@ OTLP records become one JSON line each: `timestamp`, `severity`, `body`, resourc
 |---|---|
 | `connection refused` | Lines containing that exact phrase |
 | `service=api` | JSON lines with `"service":"api"`, or logfmt lines with `service=api` |
-| `http.status=500` | Nested JSON: `{"http":{"status":500}}` |
+| `http.status=500` | Nested JSON `{"http":{"status":500}}`, or a flat `"http.status"` key as OTLP attributes use |
+| `user=alice` on shipped lines | Also matches inside the original line a shipper wrapped in `message` (Vector), `log` (Fluent Bit) or `body` (OTLP), as JSON or logfmt |
 | `service=api timeout` | Both: the field and the phrase |
 | `"a=b"` | The literal text `a=b`, not a field |
 

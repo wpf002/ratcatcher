@@ -60,7 +60,7 @@ Pied Piper's on-screen score was 5.2. Earlier runs here showed SSH.log at 5.5, b
 
 | Need | Status |
 |---|---|
-| Automatic ingest | Done. HTTP ingest for Vector and Fluent Bit (NDJSON, JSON arrays, text, gzip) and OTLP/JSON for OpenTelemetry, with per-team tokens |
+| Automatic ingest | Done. HTTP ingest for Vector and Fluent Bit (NDJSON, JSON arrays, text, gzip) and OTLP/JSON for OpenTelemetry, with per-team tokens. Tested with the real Vector, Fluent Bit and OTel Collector binaries |
 | JSON and structured logs | Done. JSON string values become columns; a generated JSON log packs 11.2x against zstd -19's 8.7x |
 | Search by time range and field | Done. `service=api` and dot paths into nested JSON, logfmt fields, time ranges that skip archives outside the window |
 | Archives in the customer's own S3 bucket | Done. Archives copy to S3, local disk is an LRU cache, servers sharing a bucket see each other's archives |

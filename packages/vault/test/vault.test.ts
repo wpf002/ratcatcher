@@ -294,6 +294,18 @@ test("fields match JSON paths and logfmt keys exactly", () => {
   assert.ok(!keepLine("xuser=bob", filter([{ key: "user", value: "bob" }])));
 });
 
+test("fields match inside the line a shipper wrapped, as JSON or logfmt", () => {
+  const filter = (fields: { key: string; value: string }[]) => ({ fromMs: null, toMs: null, fields, ignoreCase: false });
+  const vector = JSON.stringify({ host: "web1", message: '{"level":"error","user":"alice"}', timestamp: "2026-12-17T10:00:00Z" });
+  const fluentBit = JSON.stringify({ date: "2026-12-17T10:00:00Z", log: "INFO order=7 user=alice took 3ms" });
+  const otlp = JSON.stringify({ timestamp: "2026-12-17T10:00:00Z", severity: null, body: "user=bob", "log.file.name": "app.log" });
+  assert.ok(keepLine(vector, filter([{ key: "level", value: "error" }, { key: "host", value: "web1" }])));
+  assert.ok(keepLine(fluentBit, filter([{ key: "user", value: "alice" }])));
+  assert.ok(!keepLine(otlp, filter([{ key: "user", value: "alice" }])));
+  assert.ok(keepLine(otlp, filter([{ key: "log.file.name", value: "app.log" }])));
+  assert.ok(!keepLine(vector, filter([{ key: "missing", value: "x" }])));
+});
+
 test("search narrows by field and time range and skips archives outside the range", async () => {
   const { vault } = freshVault();
   const day = (d: number, h: number) => `2026-12-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:00:00Z`;

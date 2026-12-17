@@ -69,14 +69,20 @@ export function lineTime(line: string, object = parseObject(line)): number | nul
   return Number.isNaN(ms) ? null : ms;
 }
 
-function jsonField(object: Record<string, unknown>, key: string): string | null {
+function pathValue(object: Record<string, unknown>, path: string): unknown {
   let current: unknown = object;
-  for (const part of key.split(".")) {
-    if (current === null || typeof current !== "object" || Array.isArray(current)) return null;
+  for (const part of path.split(".")) {
+    if (current === null || typeof current !== "object" || Array.isArray(current)) return undefined;
     current = (current as Record<string, unknown>)[part];
   }
-  if (current === undefined || current === null || typeof current === "object") return null;
-  return String(current);
+  return current;
+}
+
+/** `http.status` is a key of its own (OTLP attributes are flat) or a path into nested objects. */
+function jsonField(object: Record<string, unknown>, key: string): string | null {
+  const value = Object.hasOwn(object, key) ? object[key] : pathValue(object, key);
+  if (value === undefined || value === null || typeof value === "object") return null;
+  return String(value);
 }
 
 /** The value of `key=value` in a logfmt line, quotes removed. */
@@ -95,6 +101,23 @@ function logfmtField(line: string, key: string): string | null {
   return null;
 }
 
+/** Where shippers put the original line: Vector's `message`, Fluent Bit's `log`, OTLP's `body`. */
+const MESSAGE_KEYS = ["message", "log", "body"] as const;
+
+/** A field of the line itself, else of the original line a shipper wrapped inside it. */
+function fieldValue(text: string, object: Record<string, unknown> | null, key: string): string | null {
+  if (!object) return logfmtField(text, key);
+  const top = jsonField(object, key);
+  if (top !== null) return top;
+  for (const messageKey of MESSAGE_KEYS) {
+    const inner = object[messageKey];
+    if (typeof inner !== "string") continue;
+    const innerObject = parseObject(inner);
+    return innerObject ? jsonField(innerObject, key) : logfmtField(inner, key);
+  }
+  return null;
+}
+
 function sameValue(found: string | null, wanted: string, ignoreCase: boolean): boolean {
   if (found === null) return false;
   return ignoreCase ? found.toLowerCase() === wanted.toLowerCase() : found === wanted;
@@ -104,8 +127,7 @@ function sameValue(found: string | null, wanted: string, ignoreCase: boolean): b
 export function keepLine(text: string, filter: LineFilter): boolean {
   const object = filter.fields.length > 0 || filter.fromMs !== null || filter.toMs !== null ? parseObject(text) : null;
   for (const field of filter.fields) {
-    const found = object ? jsonField(object, field.key) : logfmtField(text, field.key);
-    if (!sameValue(found, field.value, filter.ignoreCase)) return false;
+    if (!sameValue(fieldValue(text, object, field.key), field.value, filter.ignoreCase)) return false;
   }
   if (filter.fromMs === null && filter.toMs === null) return true;
   const at = lineTime(text, object);
