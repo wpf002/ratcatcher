@@ -90,7 +90,25 @@ Ratcatcher's archives are 2.7x to 4.6x smaller than CLP's at its best level. CLP
 
 CLP doesn't recognize `Jan  1` (a space-padded day) as a timestamp. From the year rollover in SSH.log onward, it treats each line as a continuation of the previous message, so a search returns 4,525 messages that hold the 19,406 matching lines. Ratcatcher has no message concept and returns lines.
 
-The comparison covers CLP's text tool only. CLP's JSON tool (`clp-s`), its distributed search and its web UI weren't measured.
+### JSON logs against `clp-s`
+
+CLP's JSON compressor (`clp-s`, same 0.14.1 release) and Ratcatcher ran on two of the JSON datasets YScope publishes for its own evaluations ([PostgreSQL](https://zenodo.org/records/10516401), [Elasticsearch](https://zenodo.org/records/10516226), CC BY 4.0), in the same container. Run it with `packages/engine/scripts/json-compare.sh`.
+
+| Dataset | Size | gzip -9 | clp-s default | clp-s level 19 | Ratcatcher | Weissman: clp-s 19 / Ratcatcher |
+|---|---|---|---|---|---|---|
+| PostgreSQL, 1.0M records | 412 MB | 30.2x | 39.1x | 49.3x | 79.8x | 1.31 / 2.57 |
+| Elasticsearch, 14.0M records | 8.57 GB | 54.2x | 142.8x | 223.0x | 831.1x | 3.56 / 15.12 |
+
+| Measure | clp-s default | Ratcatcher |
+|---|---|---|
+| Pack time, Elasticsearch | 25.1 s | 49.8 s |
+| Field search, Elasticsearch (260,431 hits) | 1.45 s | 1.18 s |
+| Field search, PostgreSQL (4 hits) | 91 ms | 58 ms |
+| Restores the original bytes | No. Same records, but key spacing and order are rewritten | Yes |
+
+Both returned the same hit counts as `grep -F`. `clp-s` restored every record with the same keys and values (checked by `scripts/json-same.mjs`), but not the same file. Ratcatcher's archives are 1.6x (PostgreSQL) and 3.7x (Elasticsearch) smaller than `clp-s` at its best level.
+
+CLP's distributed search and its web UI weren't measured.
 
 The closest technical competitor is CLP. Both split lines into patterns and variables. CLP is further along (JSON logs, distributed search, a research pedigree). Ratcatcher's edges are a single portable file, per-column codec choice, a self-check on every block, and a product surface that shows the savings.
 
@@ -102,7 +120,7 @@ For engineers who keep logs for weeks or months and pay too much to search them.
 
 | Risk | Why it matters | Response |
 |---|---|---|
-| CLP ships the same idea first and open source | It's free and has a research pedigree | Ratcatcher's archives are 2.7x to 4.6x smaller on LogHub; lead with that, plus verification and the measured-savings product |
+| CLP ships the same idea first and open source | It's free and has a research pedigree | Ratcatcher's archives are 2.7x to 4.6x smaller on LogHub text and 1.6x to 3.7x smaller than `clp-s` on JSON, and keep the original bytes; lead with that, plus verification and the measured-savings product |
 | Incumbents bundle archive search | Datadog Flex and Cribl Search already exist inside accounts teams pay for | Target teams that store logs outside those platforms, such as S3 buckets of rotated files |
 | No regex search | Regex is table stakes for some users | Regex goes through `rat unpack -o - \| rg` |
 | Single-process ingest | The spool and rate limits live in one server process | Run one ingest server per stream group behind a load balancer; a shared queue comes later |
