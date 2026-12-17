@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 import { formatBytes, formatCount, formatMs, formatPercent } from "@/lib/format";
 import { splitMatches } from "@/lib/highlight";
+import { detectLevel } from "@/lib/log-level";
 import { UploadButton } from "./upload-button";
 import styles from "./search-view.module.css";
 
@@ -44,6 +45,8 @@ function Highlighted({ text, phrase, ignoreCase }: { text: string; phrase: strin
   );
 }
 
+const LEVEL_LABELS = { error: "Error", warn: "Warn", info: "Info", debug: "Debug" } as const;
+
 function Results({ result, single }: { result: SearchResult; single: boolean }) {
   if (result.hits.length === 0) {
     return (
@@ -54,21 +57,33 @@ function Results({ result, single }: { result: SearchResult; single: boolean }) 
     );
   }
   return (
-    <div className={`panel ${single ? styles.single : ""}`}>
+    <div className={`panel ${styles.resultsPanel} ${single ? styles.single : ""}`}>
+      <div className={styles.columns} aria-hidden="true">
+        <span />
+        <span>Level</span>
+        {!single && <span>Archive</span>}
+        <span className={styles.lineNoHead}>Line</span>
+        <span>Message</span>
+      </div>
       <ol className={styles.results} aria-label="Matching lines">
-        {result.hits.map((hit) => (
-          <li key={`${hit.archiveId}:${hit.line}`} className={styles.line}>
-            {!single && (
-              <Link className={styles.source} href={`/archives/${hit.archiveId}`} title={hit.archiveName}>
-                {hit.archiveName}
-              </Link>
-            )}
-            <span className={styles.lineNo}>{hit.line}</span>
-            <span className={styles.text}>
-              <Highlighted text={hit.text} phrase={result.phrase} ignoreCase={result.ignoreCase} />
-            </span>
-          </li>
-        ))}
+        {result.hits.map((hit) => {
+          const level = detectLevel(hit.text);
+          return (
+            <li key={`${hit.archiveId}:${hit.line}`} className={`${styles.line} ${level ? styles[level] : ""}`}>
+              <span className={styles.marker} aria-hidden="true" />
+              <span className={styles.level}>{level ? LEVEL_LABELS[level] : ""}</span>
+              {!single && (
+                <Link className={styles.source} href={`/archives/${hit.archiveId}`} title={hit.archiveName}>
+                  {hit.archiveName}
+                </Link>
+              )}
+              <span className={styles.lineNo}>{formatCount(hit.line)}</span>
+              <span className={styles.text}>
+                <Highlighted text={hit.text} phrase={result.phrase} ignoreCase={result.ignoreCase} />
+              </span>
+            </li>
+          );
+        })}
       </ol>
       {result.truncated && (
         <p className={styles.truncated}>Showing the first {formatCount(result.hits.length)} lines. Add words to narrow it down.</p>
@@ -81,9 +96,8 @@ function Summary({ result, archiveCount }: { result: SearchResult; archiveCount:
   const share = result.rawBytes > 0 ? result.openedBytes / result.rawBytes : 0;
   return (
     <div className={styles.summary} aria-live="polite">
-      <span>
-        <span className={`${styles.summaryCount} num`}>{formatCount(result.hits.length)}</span>{" "}
-        {result.hits.length === 1 ? "line" : "lines"}
+      <span className={styles.summaryCount}>
+        <span className="num">{formatCount(result.hits.length)}</span> {result.hits.length === 1 ? "match" : "matches"}
       </span>
       <span className={styles.readBar}>
         <span className={styles.readTrack} aria-hidden="true">
@@ -176,7 +190,9 @@ export function SearchView(props: {
   if (props.archives.length === 0) {
     return (
       <>
-        <h1 className={styles.title}>Search</h1>
+        <header className="pageHead">
+          <h1 className="pageTitle">Search</h1>
+        </header>
         <div className={`panel ${styles.empty}`}>
           <p className={styles.emptyTitle}>Nothing To Search Yet</p>
           <p>Upload a log and it&apos;s searchable as soon as it&apos;s packed.</p>
@@ -188,10 +204,16 @@ export function SearchView(props: {
 
   return (
     <>
-      <h1 className={styles.title}>Search</h1>
-      <form className={styles.form} onSubmit={submit} role="search">
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Phrase</span>
+      <header className="pageHead">
+        <h1 className="pageTitle">Search</h1>
+      </header>
+      <form className={`panel ${styles.form}`} onSubmit={submit} role="search">
+        <label className={styles.query}>
+          <span className="sr-only">Phrase</span>
+          <svg className={styles.queryIcon} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
           <input
             ref={inputRef}
             className={styles.input}
@@ -207,33 +229,36 @@ export function SearchView(props: {
             onChange={(event) => setPhrase(event.target.value)}
           />
         </label>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Archive</span>
-          <select className={styles.select} value={archiveId} onChange={(event) => setArchiveId(event.target.value)}>
-            <option value={ALL_ARCHIVES}>All Archives ({formatCount(props.archives.length)})</option>
-            {props.archives.map((archive) => (
-              <option key={archive.id} value={archive.id}>
-                {archive.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className={`btn btn-primary ${styles.submit}`}>
-          Search
-        </button>
-        <div className={styles.options}>
+        <div className={styles.controls}>
+          <label className={styles.scope}>
+            <span className="sr-only">Archive</span>
+            <select className={styles.select} value={archiveId} onChange={(event) => setArchiveId(event.target.value)}>
+              <option value={ALL_ARCHIVES}>All Archives ({formatCount(props.archives.length)})</option>
+              {props.archives.map((archive) => (
+                <option key={archive.id} value={archive.id}>
+                  {archive.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className={styles.check}>
             <input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />
             Ignore Case
           </label>
+          <button type="submit" className={`btn btn-primary ${styles.submit}`}>
+            Run
+            <kbd className={styles.kbd} aria-hidden="true">
+              ↵
+            </kbd>
+          </button>
         </div>
-        {error && (
-          <p id="search-error" className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
       </form>
-      <div className={loading ? styles.loading : undefined} aria-busy={loading}>
+      {error && (
+        <p id="search-error" className={styles.formError} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={`${styles.output} ${loading ? styles.loading : ""}`} aria-busy={loading}>
         {result && (
           <>
             <Summary result={result} archiveCount={resultScope === ALL_ARCHIVES ? props.archives.length : 1} />

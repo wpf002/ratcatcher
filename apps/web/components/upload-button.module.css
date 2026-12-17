@@ -26,7 +26,7 @@
 
 .menu {
   position: absolute;
-  right: 0;
+  left: 0;
   top: calc(100% + var(--space-2));
   z-index: 40;
   width: 260px;
@@ -36,7 +36,7 @@
   border-radius: var(--radius);
   background: var(--raised);
   box-shadow: var(--shadow-2);
-  transform-origin: top right;
+  transform-origin: top left;
   animation: open 180ms var(--ease-out);
 }
 
@@ -91,7 +91,7 @@
 }
 
 .option:has(input:checked) .label {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .hint {
@@ -104,5 +104,13 @@
   from {
     opacity: 0;
     transform: scale(0.96);
+  }
+}
+
+@media (max-width: 900px) {
+  .menu {
+    left: auto;
+    right: 0;
+    transform-origin: top right;
   }
 }

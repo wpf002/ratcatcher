@@ -2,6 +2,7 @@ import { type ArchiveMeta, archiveWeissman, compressionRatio, S3_PRICE_PER_GB_MO
 import Link from "next/link";
 import { CompareBars } from "@/components/compare-bars";
 import { InfoTip } from "@/components/info-tip";
+import { Kpi } from "@/components/kpi";
 import { RefreshWhile } from "@/components/refresh-while";
 import { UploadButton } from "@/components/upload-button";
 import { formatBytes, formatCount, formatPercent, formatRatio, formatRelative, formatUsd } from "@/lib/format";
@@ -15,11 +16,14 @@ const MIN_SHOWN_USD = 0.01;
 
 function EmptyVault() {
   return (
-    <section className={styles.empty} aria-labelledby="empty-title">
-      <h1 id="empty-title" className={styles.emptyTitle}>
+    <section className={`panel ${styles.empty}`} aria-labelledby="empty-title">
+      <svg width="40" height="40" viewBox="0 0 16 16" aria-hidden="true" className={styles.emptyIcon}>
+        <path d="M8 10.5V2.5M4.5 5.5 8 2l3.5 3.5M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <h2 id="empty-title" className={styles.emptyTitle}>
         Drop A Log File
-      </h1>
-      <p className={styles.emptyHint}>Anywhere on this page. Plain text, any size up to the upload limit.</p>
+      </h2>
+      <p className={styles.emptyHint}>Anywhere on this page, or pick one.</p>
       <UploadButton label="Upload Log" />
     </section>
   );
@@ -44,13 +48,13 @@ function VersusZstd({ meta }: { meta: ArchiveMeta }) {
 
 function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
   return (
-    <section aria-labelledby="archives-title">
-      <div className={styles.sectionHead}>
-        <h2 id="archives-title" className={styles.sectionTitle}>
-          Archives
+    <section className="panel" aria-labelledby="archives-title">
+      <div className="panelHead">
+        <h2 id="archives-title" className="panelTitle">
+          Archives <span className={`badge num`}>{formatCount(archives.length)}</span>
         </h2>
       </div>
-      <div className={styles.tableWrap}>
+      <div className="tableScroll">
         <table className="table">
           <thead>
             <tr>
@@ -59,12 +63,8 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
               <th scope="col" className="right">Original</th>
               <th scope="col" className="right">Packed</th>
               <th scope="col" className="right">Ratio</th>
-              <th scope="col" className="right">
-                Vs Zstd
-              </th>
-              <th scope="col" className="right">
-                Weissman
-              </th>
+              <th scope="col" className="right">Vs Zstd</th>
+              <th scope="col" className="right">Weissman</th>
               <th scope="col" className="right">Added</th>
             </tr>
           </thead>
@@ -110,6 +110,9 @@ export default function VaultPage() {
   return (
     <div className="page">
       <RefreshWhile active={measuring} />
+      <header className="pageHead">
+        <h1 className="pageTitle">Overview</h1>
+      </header>
       {unreadable.length > 0 && (
         <p className={styles.warning} role="alert">
           {unreadable.length} archive {unreadable.length === 1 ? "record is" : "records are"} damaged and hidden:{" "}
@@ -120,33 +123,38 @@ export default function VaultPage() {
         <EmptyVault />
       ) : (
         <>
-          <section className={styles.hero} aria-labelledby="vault-title">
-            <div className={styles.headline}>
-              <h1 id="vault-title" className="eyebrow">
-                Vault
-              </h1>
-              <p className={`${styles.ratioValue} num`} aria-label={`${formatRatio(summary.ratio)} smaller than raw`}>
-                {formatRatio(summary.ratio).replace("×", "")}
-                <span className={styles.times}>×</span>
-              </p>
-              <p className={`${styles.ratioLine} num`}>
-                {formatBytes(summary.rawBytes)}
-                <span aria-hidden="true" className={styles.arrow}>
-                  →
-                </span>
-                <span className="sr-only"> packed to </span>
-                <strong>{formatBytes(summary.packedBytes)}</strong>
-              </p>
-            </div>
-            <div className={styles.compare}>
-              <div className={styles.compareHead}>
-                <h2 className={styles.compareTitle}>Same Logs, Four Ways</h2>
+          <dl className="kpis">
+            <Kpi label="Compression" value={formatRatio(summary.ratio)} detail={`${formatBytes(summary.rawBytes)} → ${formatBytes(summary.packedBytes)}`} accent />
+            <Kpi
+              label="Vs Zstd -19"
+              value={measured.archives > 0 ? `${formatRatio(compressionRatio(measured.zstdBytes, measured.packedBytes))} smaller` : "Measuring"}
+              detail={measured.archives > 0 ? `${formatBytes(measured.zstdBytes)} → ${formatBytes(measured.packedBytes)}` : undefined}
+            />
+            <Kpi label="Saved" value={formatBytes(summary.savedBytes)} detail={summary.savedPerMonthUsd >= MIN_SHOWN_USD ? `${formatUsd(summary.savedPerMonthUsd)} per month` : undefined}
+              tip={
+                summary.savedPerMonthUsd >= MIN_SHOWN_USD ? (
+                  <InfoTip label="How savings are priced">
+                    Bytes saved priced at S3 Standard, ${S3_PRICE_PER_GB_MONTH} per GB-month. Your storage bill may differ.
+                  </InfoTip>
+                ) : undefined
+              }
+            />
+            <Kpi label="Lines" value={formatCount(summary.lines)} detail={`${formatCount(summary.archives)} ${summary.archives === 1 ? "archive" : "archives"}`} />
+          </dl>
+          <section className="panel" aria-labelledby="compare-title">
+            <div className="panelHead">
+              <div className="panelTitle">
+                <h2 id="compare-title" className="panelTitle">
+                  Size By Compressor
+                </h2>
                 <InfoTip label="How the comparison is measured">
                   gzip -9 and zstd -19 run on the exact bytes of every upload, right after packing.
-                  {measured.archives < summary.archives &&
-                    ` ${summary.archives - measured.archives} newest still measuring.`}
+                  {measured.archives < summary.archives && ` ${summary.archives - measured.archives} newest still measuring.`}
                 </InfoTip>
               </div>
+              <span className={styles.muted}>All archives</span>
+            </div>
+            <div className="panelBody">
               {measured.archives === 0 ? (
                 <p className={styles.muted}>Measuring gzip and zstd</p>
               ) : (
@@ -156,48 +164,12 @@ export default function VaultPage() {
                     { label: "Original", bytes: measured.rawBytes, tone: "original" },
                     { label: "gzip -9", bytes: measured.gzipBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.gzipBytes)), tone: "baseline" },
                     { label: "zstd -19", bytes: measured.zstdBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.zstdBytes)), tone: "baseline" },
-                    {
-                      label: "Ratcatcher",
-                      bytes: measured.packedBytes,
-                      note: formatRatio(compressionRatio(measured.rawBytes, measured.packedBytes)),
-                      tone: "ours",
-                    },
+                    { label: "Ratcatcher", bytes: measured.packedBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.packedBytes)), tone: "ours" },
                   ]}
                 />
               )}
             </div>
           </section>
-          <dl className={styles.strip}>
-            <div className={styles.stat}>
-              <dt>Archives</dt>
-              <dd className="num">{formatCount(summary.archives)}</dd>
-            </div>
-            <div className={styles.stat}>
-              <dt>Lines</dt>
-              <dd className="num">{formatCount(summary.lines)}</dd>
-            </div>
-            <div className={styles.stat}>
-              <dt>Saved</dt>
-              <dd className="num">{formatBytes(summary.savedBytes)}</dd>
-            </div>
-            {measured.archives > 0 && (
-              <div className={styles.stat}>
-                <dt>Smaller Than Zstd</dt>
-                <dd className="num">{formatRatio(compressionRatio(measured.zstdBytes, measured.packedBytes))}</dd>
-              </div>
-            )}
-            {summary.savedPerMonthUsd >= MIN_SHOWN_USD && (
-              <div className={styles.stat}>
-                <dt>
-                  Saved Per Month
-                  <InfoTip label="How savings are priced">
-                    Bytes saved priced at S3 Standard, ${S3_PRICE_PER_GB_MONTH} per GB-month. Your storage bill may differ.
-                  </InfoTip>
-                </dt>
-                <dd className="num">{formatUsd(summary.savedPerMonthUsd)}</dd>
-              </div>
-            )}
-          </dl>
           <ArchiveTable archives={archives} />
         </>
       )}
