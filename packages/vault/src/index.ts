@@ -1,4 +1,5 @@
 export { loadVaultConfig, type VaultConfig } from "./config.ts";
+export { AUDIT_ACTIONS, type AuditEntry, AuditLog } from "./audit.ts";
 export { bodyLines, otlpLines, PayloadError } from "./events.ts";
 export { type FieldFilter, parseSearchText } from "./line-filter.ts";
 export {
@@ -13,6 +14,14 @@ export {
   slugSchema,
 } from "./meta.ts";
 export { S3Remote, type S3Settings } from "./remote.ts";
+export {
+  MAX_RETENTION_DAYS,
+  RetentionStore,
+  retentionDays,
+  sweepRetention,
+  type TeamRetention,
+  teamRetentionSchema,
+} from "./retention.ts";
 export { Spool, type SpoolConfig } from "./spool.ts";
 export { type IngestTokenSummary, TokenStore } from "./tokens.ts";
 export { archiveWeissman, compressionRatio, S3_PRICE_PER_GB_MONTH, summarize, type VaultSummary } from "./score.ts";
