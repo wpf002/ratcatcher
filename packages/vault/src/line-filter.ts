@@ -4,7 +4,7 @@
  */
 
 const ISO_TIME = /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})([.,]\d{1,9})?(Z|[+-]\d{2}:?\d{2})?/;
-const TIME_KEYS = ["timestamp", "@timestamp", "time", "ts"] as const;
+const TIME_KEYS = ["timestamp", "@timestamp", "time", "ts", "date"] as const;
 const EPOCH_SECONDS_BELOW = 1e11;
 const MS_PER_SECOND = 1000;
 const FIELD_KEY = /^[A-Za-z_@][\w.@-]{0,63}$/;

@@ -1,5 +1,19 @@
 export { loadVaultConfig, type VaultConfig } from "./config.ts";
-export { type ArchiveMeta, cleanName, isArchiveId, LEVELS, levelSchema } from "./meta.ts";
+export { bodyLines, otlpLines, PayloadError } from "./events.ts";
+export { type FieldFilter, parseSearchText } from "./line-filter.ts";
+export {
+  type ArchiveMeta,
+  cleanName,
+  DEFAULT_STREAM,
+  DEFAULT_TEAM,
+  isArchiveId,
+  LEVELS,
+  levelSchema,
+  SLUG_PATTERN,
+  slugSchema,
+} from "./meta.ts";
+export { Spool, type SpoolConfig } from "./spool.ts";
+export { type IngestTokenSummary, TokenStore } from "./tokens.ts";
 export { archiveWeissman, compressionRatio, S3_PRICE_PER_GB_MONTH, summarize, type VaultSummary } from "./score.ts";
 export {
   type ArchiveSearchStats,

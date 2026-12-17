@@ -120,12 +120,12 @@ async function fileTimeSpan(rawPath: string): Promise<{ first: number; last: num
 export type BackgroundErrorHandler = (err: unknown, context: { archiveId: string; task: string }) => void;
 
 export class Vault {
-  readonly config: VaultConfig;
+  readonly config: Pick<VaultConfig, "dataDir" | "maxUploadBytes">;
   private readonly onBackgroundError: BackgroundErrorHandler;
   private readonly measuring = new Map<string, Promise<void>>();
   private readonly timed = createExclusive();
 
-  constructor(config: VaultConfig, options: { onBackgroundError: BackgroundErrorHandler }) {
+  constructor(config: Pick<VaultConfig, "dataDir" | "maxUploadBytes">, options: { onBackgroundError: BackgroundErrorHandler }) {
     this.config = config;
     this.onBackgroundError = options.onBackgroundError;
     const incoming = path.join(config.dataDir, INCOMING_DIR);
