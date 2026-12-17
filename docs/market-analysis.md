@@ -65,7 +65,32 @@ Pied Piper's on-screen score was 5.2. Earlier runs here showed SSH.log at 5.5, b
 | Search by time range and field | Done. `service=api` and dot paths into nested JSON, logfmt fields, time ranges that skip archives outside the window |
 | Archives in the customer's own S3 bucket | Done. Archives copy to S3, local disk is an LRU cache, servers sharing a bucket see each other's archives |
 | Teams, sign-in, retention | Done. OIDC sign-in, groups mapped to teams with admin roles, retention per team and stream, an audit log |
-| A head-to-head with CLP | Not run. Needs CLP's `clp-s` installed and the same five LogHub files through both |
+| A head-to-head with CLP | Done. See below |
+
+## Against CLP
+
+CLP 0.14.1 (`clp`, the text-log compressor) and Ratcatcher ran on the same five LogHub files in one Linux container (node:22-bookworm-slim, arm64, 10 cores), with gzip -9 timed in the same container for the Weissman score. Both restored every file byte for byte, and both found the same matching lines as `grep -F`. Run it with `packages/engine/scripts/clp-compare.sh`; `CLP_LEVEL=19` sets CLP's zstd level.
+
+| Log | CLP default (level 3) | CLP level 19 | Ratcatcher | Weissman: CLP 3 / CLP 19 / Ratcatcher |
+|---|---|---|---|---|
+| SSH.log | 18.0x | 24.1x | 88.1x | 1.20 / 1.11 / 4.76 |
+| HealthApp.log | 12.4x | 16.3x | 54.6x | 1.29 / 1.08 / 4.18 |
+| Zookeeper.log | 33.2x | 42.8x | 136.3x | 1.50 / 1.21 / 4.13 |
+| openstack_normal2.log | 13.0x | 15.5x | 29.8x | 1.17 / 0.87 / 1.88 |
+| Apache.log | 14.8x | 17.3x | 51.6x | 0.66 / 0.54 / 1.68 |
+| All five | 15.7x | 20.0x | 54.7x | 1.17 / 1.06 / 3.25 |
+
+| Measure | CLP default | Ratcatcher |
+|---|---|---|
+| Pack time, all five | 0.97 s | 5.69 s |
+| Search, SSH.log | 184 ms | 55 ms |
+| Search, the four smaller files | 8 to 24 ms | 35 to 48 ms |
+
+Ratcatcher's archives are 2.7x to 4.6x smaller than CLP's at its best level. CLP packs about 6x faster at its default level. Ratcatcher's search times include about 30 ms of Node start-up per command, which is most of its time on the small files.
+
+CLP doesn't recognize `Jan  1` (a space-padded day) as a timestamp. From the year rollover in SSH.log onward, it treats each line as a continuation of the previous message, so a search returns 4,525 messages that hold the 19,406 matching lines. Ratcatcher has no message concept and returns lines.
+
+The comparison covers CLP's text tool only. CLP's JSON tool (`clp-s`), its distributed search and its web UI weren't measured.
 
 The closest technical competitor is CLP. Both split lines into patterns and variables. CLP is further along (JSON logs, distributed search, a research pedigree). Ratcatcher's edges are a single portable file, per-column codec choice, a self-check on every block, and a product surface that shows the savings.
 
@@ -77,7 +102,7 @@ For engineers who keep logs for weeks or months and pay too much to search them.
 
 | Risk | Why it matters | Response |
 |---|---|---|
-| CLP ships the same idea first and open source | Hard to win on the core algorithm alone | Win on the file format, verification, and the measured-savings product |
+| CLP ships the same idea first and open source | It's free and has a research pedigree | Ratcatcher's archives are 2.7x to 4.6x smaller on LogHub; lead with that, plus verification and the measured-savings product |
 | Incumbents bundle archive search | Datadog Flex and Cribl Search already exist inside accounts teams pay for | Target teams that store logs outside those platforms, such as S3 buckets of rotated files |
 | No regex search | Regex is table stakes for some users | Regex goes through `rat unpack -o - \| rg` |
 | Single-process ingest | The spool and rate limits live in one server process | Run one ingest server per stream group behind a load balancer; a shared queue comes later |
