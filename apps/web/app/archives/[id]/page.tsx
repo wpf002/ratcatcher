@@ -63,7 +63,6 @@ export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
       </Link>
       <div className={styles.head}>
         <div>
-          <p className="eyebrow">Archive</p>
           <h1 className={styles.title}>{meta.name}</h1>
           <div className={styles.meta}>
             <span className="badge badge-accent">{LEVEL_LABELS[meta.level]}</span>
@@ -75,7 +74,7 @@ export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
       </div>
 
       <div className={styles.grid}>
-        <section className={`panel ${styles.card}`} aria-labelledby="size-title">
+        <section className={styles.card} aria-labelledby="size-title">
           <div className={styles.cardHead}>
             <h2 id="size-title" className={styles.cardTitle}>
               Size
@@ -98,18 +97,18 @@ export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
           <CompareBars
             label="Size by compressor"
             rows={[
-              { label: "Original", bytes: meta.rawBytes },
+              { label: "Original", bytes: meta.rawBytes, tone: "original" },
               ...compressors.map((c) => ({
                 label: c.label,
                 bytes: c.bytes,
                 note: formatRatio(compressionRatio(meta.rawBytes, c.bytes)),
-                primary: c.ours,
+                tone: c.ours ? ("ours" as const) : ("baseline" as const),
               })),
             ]}
           />
         </section>
 
-        <section className={`panel ${styles.card}`} aria-labelledby="speed-title">
+        <section className={styles.card} aria-labelledby="speed-title">
           <div className={styles.cardHead}>
             <h2 id="speed-title" className={styles.cardTitle}>
               Speed
@@ -163,7 +162,7 @@ export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
         <h2 id="blocks-title" className={styles.sectionTitle}>
           Blocks
         </h2>
-        <div className={`panel ${styles.tablePanel}`}>
+        <div className={styles.tablePanel}>
           <table className="table">
             <thead>
               <tr>

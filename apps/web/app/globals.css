@@ -1,30 +1,32 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --bg: #13110e;
-  --surface: #1c1915;
-  --raised: #25211b;
-  --border: #3a342b;
-  --border-strong: #4f4638;
-  --field-border: #6e6453;
-  --text: #f3ecdd;
-  --text-muted: #a99e8a;
-  --text-faint: #968c79;
-  --accent: #f0a83a;
-  --accent-hover: #f5b955;
-  --accent-fg: #1c1206;
-  --accent-soft: rgb(240 168 58 / 0.12);
-  --accent-line: rgb(240 168 58 / 0.45);
-  --hit: #ff7a4d;
-  --hit-bg: #4a2416;
-  --hit-fg: #ffe3d6;
-  --danger: #f2766b;
-  --danger-soft: rgb(242 118 107 / 0.12);
-  --ok: #79c08a;
-  --ok-soft: rgb(121 192 138 / 0.12);
+  --bg: #f3efe6;
+  --surface: #faf7f0;
+  --raised: #ebe5d8;
+  --border: #ddd5c4;
+  --border-strong: #b9ad97;
+  --field-border: #8a7f6c;
+  --text: #1d1a15;
+  --text-muted: #5c5447;
+  --text-faint: #6b6253;
+  --accent: #b8371c;
+  --accent-hover: #9c2c14;
+  --accent-fg: #fffaf3;
+  --accent-soft: rgb(184 55 28 / 0.08);
+  --accent-line: rgb(184 55 28 / 0.4);
+  --bar: #4a4338;
+  --hit: #c9a21a;
+  --hit-bg: #f5d44e;
+  --hit-fg: #1d1a15;
+  --danger: #9c2318;
+  --danger-soft: rgb(156 35 24 / 0.08);
+  --ok: #2c6e40;
+  --ok-soft: rgb(44 110 64 / 0.1);
+  --scrim: rgb(29 26 21 / 0.55);
 
-  --font-display: var(--font-bricolage), "Bricolage Grotesque", Georgia, serif;
-  --font-text: var(--font-plex), "IBM Plex Sans", "Helvetica Neue", sans-serif;
+  --font-display: var(--font-instrument), "Instrument Serif", Georgia, serif;
+  --font-text: var(--font-hanken), "Hanken Grotesk", "Helvetica Neue", sans-serif;
   --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
 
   --space-1: 4px;
@@ -37,15 +39,45 @@
   --space-8: 64px;
   --space-9: 96px;
 
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 16px;
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 8px;
 
-  --shadow-1: 0 1px 1px rgb(8 6 3 / 0.5), 0 4px 16px rgb(8 6 3 / 0.35);
-  --shadow-2: 0 2px 4px rgb(8 6 3 / 0.55), 0 24px 64px rgb(8 6 3 / 0.55);
+  --shadow-1: 0 1px 2px rgb(29 26 21 / 0.08), 0 4px 16px rgb(29 26 21 / 0.08);
+  --shadow-2: 0 1px 2px rgb(29 26 21 / 0.1), 0 16px 48px rgb(29 26 21 / 0.16);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --content-width: 1200px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15130f;
+    --surface: #1c1a16;
+    --raised: #26231d;
+    --border: #322d26;
+    --border-strong: #4d463b;
+    --field-border: #7a705f;
+    --text: #f1ebdf;
+    --text-muted: #b0a594;
+    --text-faint: #9d9281;
+    --accent: #e8714f;
+    --accent-hover: #f08766;
+    --accent-fg: #1a0c07;
+    --accent-soft: rgb(232 113 79 / 0.1);
+    --accent-line: rgb(232 113 79 / 0.4);
+    --bar: #8a806f;
+    --hit: #d9b23a;
+    --hit-bg: #5c4b10;
+    --hit-fg: #fff3c4;
+    --danger: #f08a7c;
+    --danger-soft: rgb(240 138 124 / 0.1);
+    --ok: #7fbf8f;
+    --ok-soft: rgb(127 191 143 / 0.1);
+    --scrim: rgb(8 7 5 / 0.75);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
+    --shadow-2: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 48px rgb(0 0 0 / 0.5);
+  }
 }
 
 *,
@@ -68,15 +100,13 @@ body {
 body {
   min-height: 100dvh;
   overflow-x: clip;
-  background-image: radial-gradient(1200px 500px at 85% -10%, rgb(240 168 58 / 0.07), transparent 60%);
-  background-repeat: no-repeat;
 }
 
 h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1.1;
   letter-spacing: -0.01em;
   margin: 0;
@@ -132,15 +162,13 @@ kbd {
 }
 
 .eyebrow {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
 .btn {
-  --btn-bg: var(--raised);
+  --btn-bg: var(--surface);
   --btn-fg: var(--text);
   --btn-border: var(--border-strong);
   display: inline-flex;
@@ -153,7 +181,7 @@ kbd {
   border-radius: var(--radius);
   background-color: var(--btn-bg);
   color: var(--btn-fg);
-  font: 500 15px/1 var(--font-text);
+  font: 500 16px/1 var(--font-text);
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -190,7 +218,7 @@ kbd {
 .btn-danger {
   --btn-bg: transparent;
   --btn-fg: var(--danger);
-  --btn-border: rgb(242 118 107 / 0.45);
+  --btn-border: var(--danger);
 }
 
 .btn-danger:hover {
@@ -227,29 +255,33 @@ kbd {
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .table th {
   padding: var(--space-3) var(--space-4);
   text-align: left;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-muted);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
   white-space: nowrap;
 }
 
 .table td {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 
-.table tr:last-child td {
-  border-bottom: 0;
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
 }
 
 .table .right {

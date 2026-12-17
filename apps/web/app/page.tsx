@@ -10,6 +10,9 @@ import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
 
+/** Below one cent the monthly figure reads as $0.00, which says nothing. */
+const MIN_SHOWN_USD = 0.01;
+
 function EmptyVault() {
   return (
     <section className={styles.empty} aria-labelledby="empty-title">
@@ -46,9 +49,8 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
         <h2 id="archives-title" className={styles.sectionTitle}>
           Archives
         </h2>
-        <span className={`${styles.count} num`}>{formatCount(archives.length)}</span>
       </div>
-      <div className={`panel ${styles.tableWrap}`}>
+      <div className={styles.tableWrap}>
         <table className="table">
           <thead>
             <tr>
@@ -80,7 +82,7 @@ function ArchiveTable({ archives }: { archives: ArchiveMeta[] }) {
                 <td className="right">{formatCount(meta.lines)}</td>
                 <td className="right">{formatBytes(meta.rawBytes)}</td>
                 <td className="right">{formatBytes(meta.packedBytes)}</td>
-                <td className="right">{formatRatio(compressionRatio(meta.rawBytes, meta.packedBytes))}</td>
+                <td className={`right ${styles.ratioCell}`}>{formatRatio(compressionRatio(meta.rawBytes, meta.packedBytes))}</td>
                 <td className="right">
                   <VersusZstd meta={meta} />
                 </td>
@@ -120,40 +122,23 @@ export default function VaultPage() {
         <>
           <section className={styles.hero} aria-labelledby="vault-title">
             <div className={styles.headline}>
-              <div>
-                <h1 id="vault-title" className="eyebrow">
-                  Vault
-                </h1>
-                <p className={styles.ratio}>
-                  <span className={`${styles.ratioValue} num`}>{formatRatio(summary.ratio)}</span>
-                  <span className={styles.ratioLabel}>Smaller Than Raw</span>
-                </p>
-              </div>
-              <dl className={styles.stats}>
-                <div className={styles.stat}>
-                  <dt className="eyebrow">Stored</dt>
-                  <dd className="num">{formatBytes(summary.packedBytes)}</dd>
-                </div>
-                <div className={styles.stat}>
-                  <dt className="eyebrow">Original</dt>
-                  <dd className="num">{formatBytes(summary.rawBytes)}</dd>
-                </div>
-                <div className={styles.stat}>
-                  <dt className="eyebrow">Lines</dt>
-                  <dd className="num">{formatCount(summary.lines)}</dd>
-                </div>
-                <div className={styles.stat}>
-                  <dt className="eyebrow">
-                    Saved Per Month
-                    <InfoTip label="How savings are priced">
-                      Bytes saved priced at S3 Standard, ${S3_PRICE_PER_GB_MONTH} per GB-month. Your storage bill may differ.
-                    </InfoTip>
-                  </dt>
-                  <dd className="num">{formatUsd(summary.savedPerMonthUsd)}</dd>
-                </div>
-              </dl>
+              <h1 id="vault-title" className="eyebrow">
+                Vault
+              </h1>
+              <p className={`${styles.ratioValue} num`} aria-label={`${formatRatio(summary.ratio)} smaller than raw`}>
+                {formatRatio(summary.ratio).replace("×", "")}
+                <span className={styles.times}>×</span>
+              </p>
+              <p className={`${styles.ratioLine} num`}>
+                {formatBytes(summary.rawBytes)}
+                <span aria-hidden="true" className={styles.arrow}>
+                  →
+                </span>
+                <span className="sr-only"> packed to </span>
+                <strong>{formatBytes(summary.packedBytes)}</strong>
+              </p>
             </div>
-            <div className={`panel ${styles.compare}`}>
+            <div className={styles.compare}>
               <div className={styles.compareHead}>
                 <h2 className={styles.compareTitle}>Same Logs, Four Ways</h2>
                 <InfoTip label="How the comparison is measured">
@@ -163,25 +148,56 @@ export default function VaultPage() {
                 </InfoTip>
               </div>
               {measured.archives === 0 ? (
-                <p className={styles.muted}>Measuring gzip and zstd on your upload.</p>
+                <p className={styles.muted}>Measuring gzip and zstd</p>
               ) : (
                 <CompareBars
                   label="Total size by compressor"
                   rows={[
-                    { label: "Original", bytes: measured.rawBytes },
-                    { label: "gzip -9", bytes: measured.gzipBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.gzipBytes)) },
-                    { label: "zstd -19", bytes: measured.zstdBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.zstdBytes)) },
+                    { label: "Original", bytes: measured.rawBytes, tone: "original" },
+                    { label: "gzip -9", bytes: measured.gzipBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.gzipBytes)), tone: "baseline" },
+                    { label: "zstd -19", bytes: measured.zstdBytes, note: formatRatio(compressionRatio(measured.rawBytes, measured.zstdBytes)), tone: "baseline" },
                     {
                       label: "Ratcatcher",
                       bytes: measured.packedBytes,
                       note: formatRatio(compressionRatio(measured.rawBytes, measured.packedBytes)),
-                      primary: true,
+                      tone: "ours",
                     },
                   ]}
                 />
               )}
             </div>
           </section>
+          <dl className={styles.strip}>
+            <div className={styles.stat}>
+              <dt>Archives</dt>
+              <dd className="num">{formatCount(summary.archives)}</dd>
+            </div>
+            <div className={styles.stat}>
+              <dt>Lines</dt>
+              <dd className="num">{formatCount(summary.lines)}</dd>
+            </div>
+            <div className={styles.stat}>
+              <dt>Saved</dt>
+              <dd className="num">{formatBytes(summary.savedBytes)}</dd>
+            </div>
+            {measured.archives > 0 && (
+              <div className={styles.stat}>
+                <dt>Smaller Than Zstd</dt>
+                <dd className="num">{formatRatio(compressionRatio(measured.zstdBytes, measured.packedBytes))}</dd>
+              </div>
+            )}
+            {summary.savedPerMonthUsd >= MIN_SHOWN_USD && (
+              <div className={styles.stat}>
+                <dt>
+                  Saved Per Month
+                  <InfoTip label="How savings are priced">
+                    Bytes saved priced at S3 Standard, ${S3_PRICE_PER_GB_MONTH} per GB-month. Your storage bill may differ.
+                  </InfoTip>
+                </dt>
+                <dd className="num">{formatUsd(summary.savedPerMonthUsd)}</dd>
+              </div>
+            )}
+          </dl>
           <ArchiveTable archives={archives} />
         </>
       )}

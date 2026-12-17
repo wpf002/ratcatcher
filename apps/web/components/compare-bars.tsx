@@ -5,7 +5,7 @@ export interface CompareRow {
   label: string;
   bytes: number;
   note?: string;
-  primary?: boolean;
+  tone: "original" | "baseline" | "ours";
 }
 
 /** The smallest visible bar, as a share of the largest, so a tiny archive still shows up. */
@@ -16,12 +16,8 @@ export function CompareBars({ rows, label }: { rows: CompareRow[]; label: string
   return (
     <ul className={styles.list} aria-label={label}>
       {rows.map((row, index) => (
-        <li key={row.label} className={`${styles.row} ${row.primary ? styles.primary : ""}`}>
+        <li key={row.label} className={`${styles.row} ${styles[row.tone]}`}>
           <span className={styles.label}>{row.label}</span>
-          <span className={`${styles.value} num`}>
-            {formatBytes(row.bytes)}
-            {row.note && <span className={styles.note}>{row.note}</span>}
-          </span>
           <div className={styles.track} aria-hidden="true">
             <div
               className={styles.fill}
@@ -31,6 +27,10 @@ export function CompareBars({ rows, label }: { rows: CompareRow[]; label: string
               }}
             />
           </div>
+          <span className={`${styles.value} num`}>
+            {formatBytes(row.bytes)}
+            <span className={styles.note}>{row.note ?? ""}</span>
+          </span>
         </li>
       ))}
     </ul>

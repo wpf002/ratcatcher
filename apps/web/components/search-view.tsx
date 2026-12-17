@@ -189,7 +189,7 @@ export function SearchView(props: {
   return (
     <>
       <h1 className={styles.title}>Search</h1>
-      <form className={`panel ${styles.form}`} onSubmit={submit} role="search">
+      <form className={styles.form} onSubmit={submit} role="search">
         <label className={styles.field}>
           <span className={styles.fieldLabel}>Phrase</span>
           <input

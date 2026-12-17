@@ -21,7 +21,7 @@ export function TopBar() {
       <div className={styles.inner}>
         <Link href="/" className={styles.brand} aria-label="Ratcatcher home">
           <LogoMark />
-          <span className={styles.brandText}>ratcatcher</span>
+          <span className={styles.brandText}>Ratcatcher</span>
         </Link>
         <nav className={styles.nav} aria-label="Main">
           {NAV_ITEMS.map((item) => (
@@ -36,6 +36,27 @@ export function TopBar() {
           ))}
         </nav>
         <div className={styles.actions}>
+          {!pathname.startsWith("/search") && (
+            <form action="/search" role="search" className={styles.quick}>
+              <svg className={styles.quickIcon} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <label htmlFor="quick-search" className="sr-only">
+                Search All Archives
+              </label>
+              <input
+                id="quick-search"
+                className={styles.quickInput}
+                type="search"
+                name="q"
+                placeholder="connection refused"
+                spellCheck={false}
+                autoComplete="off"
+                required
+              />
+            </form>
+          )}
           <UploadButton />
         </div>
       </div>
