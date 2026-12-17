@@ -34,6 +34,19 @@ From the repo's own benchmark (README), packed bytes on public datasets:
 
 On a synthetic 28.9 MB service log uploaded through the v1 app, Ratcatcher packed to 1.20 MB (24x) against 5.67 MB for gzip -9 and 3.19 MB for zstd -19. Packing took 1.0 s, zstd -19 took 11.9 s. Search for a rare phrase read 1.3% of the data and answered in 12 ms. That file is generated and more regular than production logs, so treat it as an upper bound.
 
+Real production logs from [LogHub](https://zenodo.org/records/8196385), uploaded through the app at the default level on an Apple Silicon laptop. All five downloaded byte-identical to the originals. Weissman uses gzip -9 as the baseline, as in the show.
+
+| File | Raw | Ratcatcher | gzip -9 | zstd -19 | vs zstd -19 | Pack | gzip time | Weissman |
+|---|---|---|---|---|---|---|---|---|
+| SSH.log | 73.4 MB | 88x | 16.9x | 24.6x | 3.6x smaller | 3.0 s | 4.2 s | 5.45 |
+| HealthApp.log | 23.5 MB | 55x | 11.0x | 16.4x | 3.3x smaller | 1.1 s | 1.0 s | 4.89 |
+| Zookeeper.log | 10.4 MB | 136x | 26.0x | 39.0x | 3.5x smaller | 0.38 s | 0.16 s | 4.50 |
+| openstack_normal2.log | 40.5 MB | 22x | 12.9x | 16.7x | 1.3x smaller | 1.6 s | 1.9 s | 1.71 |
+| Apache.log | 5.1 MB | 52x | 21.4x | 28.8x | 1.8x smaller | 0.35 s | 0.05 s | 1.65 |
+| All five | 153 MB | 46x | 14.9x | 21.0x | 2.2x smaller | 6.4 s | 7.2 s | 3.15 |
+
+Pied Piper's on-screen score was 5.2. SSH.log beats it. OpenStack and Apache score lowest: OpenStack lines carry random request and instance UUIDs, and gzip finishes the 5 MB Apache file in 54 ms, so the time term punishes any slower compressor on small files. A search for `POSSIBLE BREAK-IN ATTEMPT` across all five read 0.8% of the bytes and answered in 77 ms.
+
 ## Where Ratcatcher fits
 
 | Gap in the market | Ratcatcher today |
