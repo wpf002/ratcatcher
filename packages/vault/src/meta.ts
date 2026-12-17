@@ -29,6 +29,8 @@ export const archiveMetaSchema = z.strictObject({
   packedBytes: z.number().int().positive(),
   lines: z.number().int().nonnegative(),
   packMs: z.number().nonnegative(),
+  /** True once the archive and this metadata are in the bucket, so the local copy may be evicted. */
+  replicated: z.boolean().default(false),
   /** Null until the background gzip and zstd measurements finish. */
   baselines: z.strictObject({ gzip: baselineSchema, zstd: baselineSchema }).nullable(),
 });

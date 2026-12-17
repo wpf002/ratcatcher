@@ -30,7 +30,7 @@ function freshVault(maxUploadBytes = 64 * 1024 * 1024): { vault: Vault; dir: str
 }
 
 const fromText = (text: string) => Readable.from([Buffer.from(text)]);
-const PLACEMENT = { stream: "uploads", team: "default", firstAt: null, lastAt: null };
+const PLACEMENT = { stream: "uploads", team: "default", firstAt: null, lastAt: null, replicated: false };
 
 test("ingest stores an archive that unpacks to the uploaded bytes", async () => {
   const { vault, dir, errors } = freshVault();
@@ -51,16 +51,16 @@ test("ingest stores an archive that unpacks to the uploaded bytes", async () => 
   assert.deepEqual(errors, []);
 
   const chunks: Buffer[] = [];
-  for await (const chunk of vault.originalStream(meta.id).stream) chunks.push(chunk as Buffer);
+  for await (const chunk of (await vault.originalStream(meta.id)).stream) chunks.push(chunk as Buffer);
   assert.equal(Buffer.concat(chunks).toString(), text);
-  assert.equal(vault.verify(meta.id).ok, true);
+  assert.equal((await vault.verify(meta.id)).ok, true);
   assert.deepEqual(vault.list().archives.map((a) => a.id), [meta.id]);
 });
 
 test("details report every block with its layout", async () => {
   const { vault } = freshVault();
   const meta = await vault.ingest(fromText(sampleLog(2000)), { name: "a.log", level: "fast" });
-  const details = vault.details(meta.id);
+  const details = (await vault.details(meta.id));
   assert.equal(details.blocks.length, 1);
   assert.equal(details.blocks[0].rawBytes, meta.rawBytes);
   assert.equal(details.blocks[0].info.mode, "structured");
@@ -97,7 +97,7 @@ test("search returns matching lines with line numbers and opens less than the wh
   const { vault } = freshVault();
   const text = sampleLog(20000);
   const meta = await vault.ingest(fromText(text), { name: "api.log", level: "fast" });
-  const result = searchVault(vault, searchQuerySchema.parse({ phrase: "id=1777 ", limit: 50 }));
+  const result = await searchVault(vault, searchQuerySchema.parse({ phrase: "id=1777 ", limit: 50 }));
 
   const expected = text.split("\n").findIndex((l) => l.includes("id=1777 ")) + 1;
   assert.deepEqual(result.hits.map((h) => h.line), [expected]);
@@ -109,9 +109,9 @@ test("search returns matching lines with line numbers and opens less than the wh
 test("search honours ignore case and the hit limit", async () => {
   const { vault } = freshVault();
   await vault.ingest(fromText(sampleLog(3000)), { name: "a.log", level: "fast" });
-  const exact = searchVault(vault, searchQuerySchema.parse({ phrase: "error", limit: 5000 }));
-  const folded = searchVault(vault, searchQuerySchema.parse({ phrase: "error", ignoreCase: true, limit: 5000 }));
-  const capped = searchVault(vault, searchQuerySchema.parse({ phrase: "INFO", limit: 10 }));
+  const exact = await searchVault(vault, searchQuerySchema.parse({ phrase: "error", limit: 5000 }));
+  const folded = await searchVault(vault, searchQuerySchema.parse({ phrase: "error", ignoreCase: true, limit: 5000 }));
+  const capped = await searchVault(vault, searchQuerySchema.parse({ phrase: "INFO", limit: 10 }));
   assert.equal(exact.hits.length, 0);
   assert.equal(folded.hits.length, Math.ceil(3000 / 7));
   assert.equal(capped.hits.length, 10);
@@ -127,11 +127,11 @@ test("search queries reject phrases that span lines and unknown fields", () => {
 test("remove deletes the archive and its metadata, even while baselines are measured", async () => {
   const { vault, errors } = freshVault();
   const meta = await vault.ingest(fromText(sampleLog(100)), { name: "a.log", level: "fast" });
-  vault.remove(meta.id);
+  await vault.remove(meta.id);
   await vault.settled();
   assert.deepEqual(errors, []);
   assert.deepEqual(vault.list().archives, []);
-  assert.throws(() => vault.remove(meta.id), (err: unknown) => err instanceof VaultError);
+  await assert.rejects(vault.remove(meta.id), (err: unknown) => err instanceof VaultError);
 });
 
 test("damaged metadata is listed as unreadable", async () => {
@@ -288,18 +288,18 @@ test("search narrows by field and time range and skips archives outside the rang
   assert.equal(vault.get(late.id).lastAt, "2026-12-02T23:00:00.000Z");
 
   const run = (query: Record<string, unknown>) => searchVault(vault, searchQuerySchema.parse(query));
-  const billing = run({ phrase: "service=billing timeout", limit: 5000 });
+  const billing = await run({ phrase: "service=billing timeout", limit: 5000 });
   assert.equal(billing.hits.length, 160);
   assert.ok(billing.hits.every((h) => h.text.includes('"service":"billing"')));
   assert.equal(billing.phrase, "timeout");
 
-  const window = run({ phrase: "service=api", from: day(2, 5), to: day(2, 6), limit: 5000 });
+  const window = await run({ phrase: "service=api", from: day(2, 5), to: day(2, 6), limit: 5000 });
   assert.equal(window.hits.length, 10);
   assert.deepEqual(window.perArchive.map((a) => a.archiveId), [late.id]);
   assert.ok(window.hits.every((h) => h.text.includes(day(2, 5)) || h.text.includes(day(2, 6))));
 
-  assert.equal(run({ phrase: "timeout", streams: ["other"] }).hits.length, 0);
-  assert.equal(searchVault(vault, searchQuerySchema.parse({ phrase: "timeout" }), ["someone-else"]).hits.length, 0);
+  assert.equal((await run({ phrase: "timeout", streams: ["other"] })).hits.length, 0);
+  assert.equal((await searchVault(vault, searchQuerySchema.parse({ phrase: "timeout" }), ["someone-else"])).hits.length, 0);
   assert.ok(!searchQuerySchema.safeParse({ phrase: "x", from: day(2, 1), to: day(1, 1) }).success);
   assert.ok(!searchQuerySchema.safeParse({ phrase: '""' }).success);
 });

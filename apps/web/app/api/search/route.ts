@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const query = searchQuerySchema.safeParse(body);
   if (!query.success) return errorResponse(400, query.error.issues[0]?.message ?? "Invalid search.", requestId);
   try {
-    return NextResponse.json(searchVault(getVault(), query.data));
+    return NextResponse.json(await searchVault(getVault(), query.data));
   } catch (err) {
     return failure(err, requestId, "search.failed");
   }

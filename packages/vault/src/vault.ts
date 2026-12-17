@@ -9,7 +9,7 @@ import zlib from "node:zlib";
 import { Archive, pack, type Level, type PackResult, type SegmentInfo } from "@ratcatcher/engine";
 import type { VaultConfig } from "./config.ts";
 import { createExclusive } from "./exclusive.ts";
-import { timeSpan } from "./line-filter.ts";
+import { lineTime } from "./line-filter.ts";
 import {
   type ArchiveMeta,
   archiveMetaSchema,
@@ -19,6 +19,7 @@ import {
   DEFAULT_TEAM,
   isArchiveId,
 } from "./meta.ts";
+import type { S3Remote } from "./remote.ts";
 
 export type VaultErrorCode = "not_found" | "too_large" | "invalid";
 
@@ -109,25 +110,46 @@ async function fileTimeSpan(rawPath: string): Promise<{ first: number; last: num
     input: fs.createReadStream(rawPath, { encoding: "utf8", highWaterMark: READ_CHUNK }),
     crlfDelay: Infinity,
   });
-  let span: { first: number; last: number } | null = null;
+  let first = Infinity;
+  let last = -Infinity;
   for await (const line of lines) {
-    const found = timeSpan([line]);
-    if (found) span = span ? { first: Math.min(span.first, found.first), last: Math.max(span.last, found.last) } : found;
+    const at = lineTime(line);
+    if (at === null) continue;
+    if (at < first) first = at;
+    if (at > last) last = at;
   }
-  return span;
+  return first === Infinity ? null : { first, last };
 }
 
 export type BackgroundErrorHandler = (err: unknown, context: { archiveId: string; task: string }) => void;
+
+export interface VaultOptions {
+  onBackgroundError: BackgroundErrorHandler;
+  /** When set, every archive is copied to the bucket and the local folder becomes a cache. */
+  remote?: S3Remote | null;
+  /** Local bytes of replicated archives to keep before the least recently used are dropped. */
+  cacheBytes?: number;
+}
+
+/** Where an archive lives in the bucket: grouped by team, stream and day so a person can browse it. */
+function remoteKey(meta: ArchiveMeta, extension: "rat" | "json"): string {
+  const day = meta.createdAt.slice(0, 10).replaceAll("-", "/");
+  return `${meta.team}/${meta.stream}/${day}/${meta.id}.${extension}`;
+}
 
 export class Vault {
   readonly config: Pick<VaultConfig, "dataDir" | "maxUploadBytes">;
   private readonly onBackgroundError: BackgroundErrorHandler;
   private readonly measuring = new Map<string, Promise<void>>();
   private readonly timed = createExclusive();
+  private readonly remote: S3Remote | null;
+  private readonly cacheBytes: number;
 
-  constructor(config: Pick<VaultConfig, "dataDir" | "maxUploadBytes">, options: { onBackgroundError: BackgroundErrorHandler }) {
+  constructor(config: Pick<VaultConfig, "dataDir" | "maxUploadBytes">, options: VaultOptions) {
     this.config = config;
     this.onBackgroundError = options.onBackgroundError;
+    this.remote = options.remote ?? null;
+    this.cacheBytes = options.cacheBytes ?? Infinity;
     const incoming = path.join(config.dataDir, INCOMING_DIR);
     // Anything left here is from a process that stopped mid-upload; no archive points at it.
     fs.rmSync(incoming, { recursive: true, force: true });
@@ -154,10 +176,9 @@ export class Vault {
     return path.join(/*turbopackIgnore: true*/ this.config.dataDir, `${id}.${extension}`);
   }
 
-  archivePath(id: string): string {
-    const file = this.pathFor(id, "rat");
-    if (!fs.existsSync(file)) throw new VaultError("not_found", "No archive with that id.");
-    return file;
+  /** A local path to the archive file, fetched from the bucket if the cache dropped it. */
+  async archivePath(id: string): Promise<string> {
+    return this.ensureLocal(this.get(id));
   }
 
   list(): ListResult {
@@ -166,7 +187,8 @@ export class Vault {
     for (const entry of fs.readdirSync(this.config.dataDir)) {
       if (!entry.endsWith(".json")) continue;
       const parsed = archiveMetaSchema.safeParse(this.readJson(path.join(this.config.dataDir, entry)));
-      if (parsed.success && fs.existsSync(this.pathFor(parsed.data.id, "rat"))) archives.push(parsed.data);
+      const present = parsed.success && (parsed.data.replicated || fs.existsSync(this.pathFor(parsed.data.id, "rat")));
+      if (parsed.success && present) archives.push(parsed.data);
       else unreadable.push(entry);
     }
     archives.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -190,10 +212,32 @@ export class Vault {
     return parsed.data;
   }
 
+  /** The archive's local path, downloading it from the bucket first when the cache dropped it. */
+  private async ensureLocal(meta: ArchiveMeta): Promise<string> {
+    const file = this.pathFor(meta.id, "rat");
+    if (fs.existsSync(file)) {
+      const now = new Date();
+      fs.utimesSync(file, now, now);
+      return file;
+    }
+    if (!this.remote || !meta.replicated) throw new VaultError("not_found", "No archive with that id.");
+    const tmp = path.join(this.config.dataDir, INCOMING_DIR, `${meta.id}.${randomUUID()}.rat`);
+    try {
+      if (!(await this.remote.getFile(remoteKey(meta, "rat"), tmp))) {
+        throw new VaultError("not_found", "This archive is missing from the bucket.");
+      }
+      fs.renameSync(tmp, file);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+    await this.evictCache(meta.id);
+    return file;
+  }
+
   /** Runs `use` with the archive open and always closes it afterwards. */
-  withArchive<T>(id: string, use: (archive: Archive, meta: ArchiveMeta) => T): T {
+  async withArchive<T>(id: string, use: (archive: Archive, meta: ArchiveMeta) => T): Promise<T> {
     const meta = this.get(id);
-    const archive = new Archive(this.archivePath(id));
+    const archive = new Archive(await this.ensureLocal(meta));
     try {
       return use(archive, meta);
     } finally {
@@ -201,7 +245,7 @@ export class Vault {
     }
   }
 
-  details(id: string): ArchiveDetails {
+  async details(id: string): Promise<ArchiveDetails> {
     return this.withArchive(id, (archive, meta) => ({
       meta,
       sha256: archive.sha256,
@@ -215,10 +259,10 @@ export class Vault {
     }));
   }
 
-  verify(id: string): VerifyResult {
+  async verify(id: string): Promise<VerifyResult> {
     const started = performance.now();
     try {
-      this.withArchive(id, (archive) => {
+      await this.withArchive(id, (archive) => {
         for (const _block of archive.unpack());
       });
       return { ok: true, ms: performance.now() - started, message: "Every byte matches its checksum." };
@@ -229,9 +273,9 @@ export class Vault {
   }
 
   /** The original file as a stream. The archive is closed when the stream ends or is destroyed. */
-  originalStream(id: string): { meta: ArchiveMeta; stream: Readable } {
+  async originalStream(id: string): Promise<{ meta: ArchiveMeta; stream: Readable }> {
     const meta = this.get(id);
-    const archive = new Archive(this.archivePath(id));
+    const archive = new Archive(await this.ensureLocal(meta));
     function* blocks(): Generator<Buffer> {
       try {
         yield* archive.unpack();
@@ -242,12 +286,17 @@ export class Vault {
     return { meta, stream: Readable.from(blocks(), { objectMode: false }) };
   }
 
-  remove(id: string): void {
+  async remove(id: string): Promise<ArchiveMeta | null> {
     const rat = this.pathFor(id, "rat");
     const json = this.pathFor(id, "json");
     if (!fs.existsSync(json) && !fs.existsSync(rat)) throw new VaultError("not_found", "No archive with that id.");
+    const meta = archiveMetaSchema.safeParse(this.readJson(json));
+    if (meta.success && meta.data.replicated && this.remote) {
+      await this.remote.delete([remoteKey(meta.data, "rat"), remoteKey(meta.data, "json")]);
+    }
     fs.rmSync(json, { force: true });
     fs.rmSync(rat, { force: true });
+    return meta.success ? meta.data : null;
   }
 
   /**
@@ -288,6 +337,7 @@ export class Vault {
         packedBytes: packed.packedBytes,
         lines: packed.lines,
         packMs,
+        replicated: false,
         baselines: null,
       };
       fs.renameSync(ratTmp, this.pathFor(id, "rat"));
@@ -318,14 +368,68 @@ export class Vault {
       );
       // The archive may have been deleted while this ran.
       if (!fs.existsSync(this.pathFor(meta.id, "json"))) return;
-      this.writeMeta({
+      const measured: ArchiveMeta = {
         ...meta,
         firstAt: span ? new Date(span.first).toISOString() : null,
         lastAt: span ? new Date(span.last).toISOString() : null,
         baselines: { gzip, zstd },
-      });
+      };
+      this.writeMeta(measured);
+      await this.replicate(measured);
     } catch (err) {
       this.onBackgroundError(err, { archiveId: meta.id, task: "baselines" });
     }
+  }
+
+  /** Copies an archive and its metadata to the bucket. Metadata goes last, so a listed archive is whole. */
+  private async replicate(meta: ArchiveMeta): Promise<void> {
+    if (!this.remote || meta.replicated) return;
+    const done = { ...meta, replicated: true };
+    await this.remote.putFile(remoteKey(meta, "rat"), this.pathFor(meta.id, "rat"));
+    await this.remote.putText(remoteKey(meta, "json"), JSON.stringify(archiveMetaSchema.parse(done), null, 2));
+    if (fs.existsSync(this.pathFor(meta.id, "json"))) this.writeMeta(done);
+    await this.evictCache(meta.id);
+  }
+
+  /** Drops the least recently used replicated archives until the cache fits. `keep` is never dropped. */
+  private async evictCache(keep: string): Promise<void> {
+    if (this.cacheBytes === Infinity) return;
+    const cached = this.list()
+      .archives.filter((meta) => meta.replicated && meta.id !== keep)
+      .map((meta) => ({ file: this.pathFor(meta.id, "rat") }))
+      .filter(({ file }) => fs.existsSync(file))
+      .map(({ file }) => ({ file, stat: fs.statSync(file) }))
+      .sort((a, b) => a.stat.mtimeMs - b.stat.mtimeMs);
+    const keepFile = this.pathFor(keep, "rat");
+    let total = cached.reduce((sum, c) => sum + c.stat.size, fs.existsSync(keepFile) ? fs.statSync(keepFile).size : 0);
+    for (const { file, stat } of cached) {
+      if (total <= this.cacheBytes) break;
+      await fs.promises.rm(file, { force: true });
+      total -= stat.size;
+    }
+  }
+
+  /**
+   * Brings this folder in line with the bucket: uploads archives that never made it, and records
+   * archives other servers wrote. Call once at startup.
+   */
+  async syncRemote(): Promise<{ uploaded: number; discovered: number }> {
+    if (!this.remote) return { uploaded: 0, discovered: 0 };
+    let uploaded = 0;
+    for (const meta of this.list().archives) {
+      if (meta.replicated || meta.baselines === null || this.measuring.has(meta.id)) continue;
+      await this.replicate(meta);
+      uploaded++;
+    }
+    let discovered = 0;
+    for await (const key of this.remote.list(".json")) {
+      const id = path.basename(key, ".json");
+      if (!isArchiveId(id) || fs.existsSync(this.pathFor(id, "json"))) continue;
+      const parsed = archiveMetaSchema.safeParse(JSON.parse((await this.remote.getText(key)) ?? "null"));
+      if (!parsed.success || parsed.data.id !== id) continue;
+      this.writeMeta({ ...parsed.data, replicated: true });
+      discovered++;
+    }
+    return { uploaded, discovered };
   }
 }

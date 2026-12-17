@@ -83,7 +83,11 @@ function searchTargets(vault: Vault, query: SearchQuery, teams: readonly string[
  * Searches archives newest first and stops once `limit` lines have been collected. `teams` limits
  * the search to archives those teams own; null searches every archive.
  */
-export function searchVault(vault: Vault, query: SearchQuery, teams: readonly string[] | null = null): SearchResult {
+export async function searchVault(
+  vault: Vault,
+  query: SearchQuery,
+  teams: readonly string[] | null = null,
+): Promise<SearchResult> {
   const started = performance.now();
   const { phrase, fields } = parseSearchText(query.phrase);
   const filter: LineFilter = {
@@ -100,7 +104,7 @@ export function searchVault(vault: Vault, query: SearchQuery, teams: readonly st
 
   for (const target of enginePhrase === "" ? [] : searchTargets(vault, query, teams, filter)) {
     if (hits.length >= query.limit) break;
-    vault.withArchive(target.id, (archive, meta) => {
+    await vault.withArchive(target.id, (archive, meta) => {
       const stats: ArchiveSearchStats = {
         archiveId: meta.id,
         archiveName: meta.name,

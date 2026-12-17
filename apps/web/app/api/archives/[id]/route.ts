@@ -7,7 +7,7 @@ export async function GET(_request: Request, context: RouteContext<"/api/archive
   const requestId = newRequestId();
   const { id } = await context.params;
   try {
-    return NextResponse.json(getVault().details(id));
+    return NextResponse.json(await getVault().details(id));
   } catch (err) {
     return failure(err, requestId, "archives.details_failed");
   }
@@ -18,7 +18,7 @@ export async function DELETE(request: Request, context: RouteContext<"/api/archi
   if (!isSameOrigin(request)) return forbidden(requestId);
   const { id } = await context.params;
   try {
-    getVault().remove(id);
+    await getVault().remove(id);
     log("info", "archives.deleted", { requestId, id });
     return new NextResponse(null, { status: 204 });
   } catch (err) {

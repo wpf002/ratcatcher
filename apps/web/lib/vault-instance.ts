@@ -1,5 +1,5 @@
 import path from "node:path";
-import { loadVaultConfig, Spool, TokenStore, Vault } from "@ratcatcher/vault";
+import { loadVaultConfig, S3Remote, Spool, TokenStore, Vault } from "@ratcatcher/vault";
 import { log } from "./log";
 
 const ROLL_CHECK_MAX_MS = 15_000;
@@ -13,10 +13,19 @@ let recovered: Promise<void> | undefined;
 
 /** One vault per server process, created on first use from validated environment settings. */
 export function getVault(): Vault {
-  vault ??= new Vault(config, {
+  if (vault) return vault;
+  vault = new Vault(config, {
     onBackgroundError: (err, context) =>
       log("error", "vault.background_failed", { ...context, error: err instanceof Error ? err.stack : String(err) }),
+    remote: config.s3 ? new S3Remote(config.s3) : null,
+    cacheBytes: config.cacheBytes,
   });
+  if (config.s3) {
+    vault.syncRemote().then(
+      (result) => log("info", "vault.synced", { bucket: config.s3?.bucket, ...result }),
+      (err: unknown) => log("error", "vault.sync_failed", { error: err instanceof Error ? err.stack : String(err) }),
+    );
+  }
   return vault;
 }
 

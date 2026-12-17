@@ -7,7 +7,7 @@ export async function POST(request: Request, context: RouteContext<"/api/archive
   if (!isSameOrigin(request)) return forbidden(requestId);
   const { id } = await context.params;
   try {
-    return NextResponse.json(getVault().verify(id));
+    return NextResponse.json(await getVault().verify(id));
   } catch (err) {
     return failure(err, requestId, "archives.verify_failed");
   }

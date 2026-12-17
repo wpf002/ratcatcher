@@ -126,16 +126,3 @@ export function parseSearchText(text: string): { phrase: string; fields: FieldFi
   }
   return { phrase: words.join(" "), fields };
 }
-
-/** Earliest and latest line times in a chunk of text, for an archive's time range. */
-export function timeSpan(lines: Iterable<string>): { first: number; last: number } | null {
-  let first = Infinity;
-  let last = -Infinity;
-  for (const line of lines) {
-    const at = lineTime(line);
-    if (at === null) continue;
-    if (at < first) first = at;
-    if (at > last) last = at;
-  }
-  return first === Infinity ? null : { first, last };
-}

@@ -23,7 +23,7 @@ export async function GET(request: Request, context: RouteContext<"/api/archives
   try {
     const vault = getVault();
     if (query.data.format === "original") {
-      const { meta, stream } = vault.originalStream(id);
+      const { meta, stream } = await vault.originalStream(id);
       return new Response(webStream(stream), {
         headers: {
           "content-type": "application/octet-stream",
@@ -33,7 +33,7 @@ export async function GET(request: Request, context: RouteContext<"/api/archives
       });
     }
     const meta = vault.get(id);
-    return new Response(webStream(fs.createReadStream(vault.archivePath(id))), {
+    return new Response(webStream(fs.createReadStream(await vault.archivePath(id))), {
       headers: {
         "content-type": "application/octet-stream",
         "content-length": String(meta.packedBytes),

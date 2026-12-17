@@ -17,7 +17,7 @@ export default async function SearchPage(props: PageProps<"/search">) {
   const archiveId = firstValue(params.a);
   const scoped = archives.some((archive) => archive.id === archiveId);
   const query = searchQuerySchema.safeParse({ phrase, ignoreCase, ...(scoped ? { archiveIds: [archiveId] } : {}) });
-  const initialResult: SearchResult | null = phrase !== "" && query.success ? searchVault(vault, query.data) : null;
+  const initialResult: SearchResult | null = phrase !== "" && query.success ? await searchVault(vault, query.data) : null;
   return (
     <div className="page">
       <SearchView

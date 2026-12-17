@@ -15,7 +15,7 @@ function setup(rollBytes = 1024 * 1024) {
 
 async function unpacked(vault: Vault, id: string): Promise<string> {
   const chunks: Buffer[] = [];
-  for await (const chunk of vault.originalStream(id).stream) chunks.push(chunk as Buffer);
+  for await (const chunk of (await vault.originalStream(id)).stream) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString("utf8");
 }
 

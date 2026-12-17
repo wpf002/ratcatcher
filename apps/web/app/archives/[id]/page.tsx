@@ -13,10 +13,10 @@ import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
 
-function loadDetails(id: string) {
+async function loadDetails(id: string) {
   if (!isArchiveId(id)) notFound();
   try {
-    return getVault().details(id);
+    return await getVault().details(id);
   } catch (err) {
     if (err instanceof VaultError && err.code === "not_found") notFound();
     throw err;
@@ -41,7 +41,7 @@ const LEVEL_LABELS = { fast: "Fast", default: "Default", max: "Max" } as const;
 
 export default async function ArchivePage(props: PageProps<"/archives/[id]">) {
   const { id } = await props.params;
-  const { meta, sha256, blocks } = loadDetails(id);
+  const { meta, sha256, blocks } = await loadDetails(id);
   const ratio = compressionRatio(meta.rawBytes, meta.packedBytes);
   const structured = blocks.filter((block) => block.info.mode === "structured");
   const patterns = structured.reduce((sum, block) => sum + block.info.templates, 0);
