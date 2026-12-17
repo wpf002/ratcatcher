@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { loadVaultConfig } from "../src/config.ts";
 import { createExclusive } from "../src/exclusive.ts";
+import { keepLine, lineTime, parseSearchText } from "../src/line-filter.ts";
 import { cleanName, isArchiveId } from "../src/meta.ts";
 import { archiveWeissman, compressionRatio, summarize, weissmanScore } from "../src/score.ts";
 import { searchQuerySchema, searchVault } from "../src/search.ts";
@@ -29,6 +30,7 @@ function freshVault(maxUploadBytes = 64 * 1024 * 1024): { vault: Vault; dir: str
 }
 
 const fromText = (text: string) => Readable.from([Buffer.from(text)]);
+const PLACEMENT = { stream: "uploads", team: "default", firstAt: null, lastAt: null };
 
 test("ingest stores an archive that unpacks to the uploaded bytes", async () => {
   const { vault, dir, errors } = freshVault();
@@ -165,6 +167,7 @@ test("archives without baselines have no Weissman score and stay out of the like
   const meta = {
     id: "a",
     name: "a",
+    ...PLACEMENT,
     createdAt: "2026-12-16T00:00:00.000Z",
     level: "default" as const,
     rawBytes: 1000,
@@ -180,6 +183,7 @@ test("archives without baselines have no Weissman score and stay out of the like
 
 test("summarize totals sizes and prices the saved bytes", () => {
   const base = {
+    ...PLACEMENT,
     createdAt: "2026-12-16T00:00:00.000Z",
     level: "default" as const,
     lines: 10,
@@ -234,4 +238,68 @@ test("concurrent uploads each come back whole with baselines measured", async ()
     const stored = vault.list().archives.find((m) => m.id === meta.id);
     assert.ok(stored?.baselines && stored.baselines.gzip.bytes > 0 && stored.baselines.zstd.bytes > 0);
   }
+});
+
+test("search text splits into a phrase and field filters", () => {
+  assert.deepEqual(parseSearchText('service=api level="error" upstream timeout'), {
+    phrase: "upstream timeout",
+    fields: [
+      { key: "service", value: "api" },
+      { key: "level", value: "error" },
+    ],
+  });
+  assert.deepEqual(parseSearchText('"a=b" =x'), { phrase: "a=b =x", fields: [] });
+  assert.deepEqual(parseSearchText('"connection refused" user=bob'), {
+    phrase: "connection refused",
+    fields: [{ key: "user", value: "bob" }],
+  });
+});
+
+test("line times come from JSON fields or the first ISO time in the text", () => {
+  assert.equal(lineTime('{"timestamp":"2026-12-16T10:00:00Z","msg":"x"}'), Date.parse("2026-12-16T10:00:00Z"));
+  assert.equal(lineTime('{"ts":1765879200}'), 1765879200000);
+  assert.equal(lineTime("2026-12-16 10:00:00,123 INFO started"), Date.parse("2026-12-16T10:00:00.123Z"));
+  assert.equal(lineTime("2026-12-16T12:00:00+02:00 x"), Date.parse("2026-12-16T10:00:00Z"));
+  assert.equal(lineTime("Dec 16 10:00:00 sshd[1]: no year here"), null);
+});
+
+test("fields match JSON paths and logfmt keys exactly", () => {
+  const filter = (fields: { key: string; value: string }[], ignoreCase = false) => ({ fromMs: null, toMs: null, fields, ignoreCase });
+  const json = '{"service":"api","http":{"status":500},"user":"Bob"}';
+  assert.ok(keepLine(json, filter([{ key: "http.status", value: "500" }])));
+  assert.ok(!keepLine(json, filter([{ key: "service", value: "ap" }])));
+  assert.ok(!keepLine(json, filter([{ key: "user", value: "bob" }])));
+  assert.ok(keepLine(json, filter([{ key: "user", value: "bob" }], true)));
+  assert.ok(keepLine('ts=1 user="bob smith" status=200', filter([{ key: "user", value: "bob smith" }])));
+  assert.ok(!keepLine("xuser=bob", filter([{ key: "user", value: "bob" }])));
+});
+
+test("search narrows by field and time range and skips archives outside the range", async () => {
+  const { vault } = freshVault();
+  const day = (d: number, h: number) => `2026-12-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:00:00Z`;
+  const jsonLines = (d: number) =>
+    Array.from({ length: 240 }, (_, i) =>
+      JSON.stringify({ timestamp: day(d, i % 24), service: i % 3 ? "api" : "billing", msg: "upstream timeout", n: i }),
+    ).join("\n") + "\n";
+  const early = await vault.ingest(fromText(jsonLines(1)), { name: "early.log", level: "fast", stream: "app" });
+  const late = await vault.ingest(fromText(jsonLines(2)), { name: "late.log", level: "fast", stream: "app" });
+  await vault.settled();
+  assert.equal(vault.get(early.id).firstAt, "2026-12-01T00:00:00.000Z");
+  assert.equal(vault.get(late.id).lastAt, "2026-12-02T23:00:00.000Z");
+
+  const run = (query: Record<string, unknown>) => searchVault(vault, searchQuerySchema.parse(query));
+  const billing = run({ phrase: "service=billing timeout", limit: 5000 });
+  assert.equal(billing.hits.length, 160);
+  assert.ok(billing.hits.every((h) => h.text.includes('"service":"billing"')));
+  assert.equal(billing.phrase, "timeout");
+
+  const window = run({ phrase: "service=api", from: day(2, 5), to: day(2, 6), limit: 5000 });
+  assert.equal(window.hits.length, 10);
+  assert.deepEqual(window.perArchive.map((a) => a.archiveId), [late.id]);
+  assert.ok(window.hits.every((h) => h.text.includes(day(2, 5)) || h.text.includes(day(2, 6))));
+
+  assert.equal(run({ phrase: "timeout", streams: ["other"] }).hits.length, 0);
+  assert.equal(searchVault(vault, searchQuerySchema.parse({ phrase: "timeout" }), ["someone-else"]).hits.length, 0);
+  assert.ok(!searchQuerySchema.safeParse({ phrase: "x", from: day(2, 1), to: day(1, 1) }).success);
+  assert.ok(!searchQuerySchema.safeParse({ phrase: '""' }).success);
 });

@@ -8,9 +8,21 @@ const baselineSchema = z.strictObject({
   ms: z.number().nonnegative(),
 });
 
+export const DEFAULT_STREAM = "uploads";
+export const DEFAULT_TEAM = "default";
+/** Stream and team names end up in object keys and URLs, so they stay short and plain. */
+export const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+export const slugSchema = z.string().regex(SLUG_PATTERN, "Use lowercase letters, digits, - or _ (up to 63).");
+
 export const archiveMetaSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1).max(200),
+  /** Archives written before streams and teams existed read as manual uploads of the default team. */
+  stream: slugSchema.default(DEFAULT_STREAM),
+  team: slugSchema.default(DEFAULT_TEAM),
+  /** Earliest and latest line times; null until measured, or when no line carries a time. */
+  firstAt: z.iso.datetime().nullable().default(null),
+  lastAt: z.iso.datetime().nullable().default(null),
   createdAt: z.iso.datetime(),
   level: levelSchema,
   rawBytes: z.number().int().nonnegative(),

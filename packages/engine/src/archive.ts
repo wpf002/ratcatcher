@@ -13,6 +13,8 @@ const TRAILER = 4 + 4 + MAGIC.length;
 const BLOCK = 32 * 1024 * 1024;
 /** A single line longer than this gets cut in two. Also the most one block may claim to hold. */
 const BLOCK_CAP = 128 * 1024 * 1024;
+/** Matching lines rebuilt at a time when a `keep` filter runs, so a broad phrase never holds every line. */
+const KEEP_BATCH = 4096;
 
 export interface PackOptions {
   level?: Level;
@@ -248,8 +250,15 @@ export class Archive {
     if (sha.digest("hex") !== this.sha256) throw new ArchiveError("Checksum mismatch: the archive is damaged");
   }
 
-  /** Search block by block. Lines are only rebuilt when `withText` is set. */
-  *find(phrase: string, opts: { ignoreCase?: boolean; withText?: boolean; limit?: number } = {}) {
+  /**
+   * Search block by block. Lines are only rebuilt when `withText` or `keep` is set. `keep` drops
+   * matching lines the caller doesn't want (outside a time range, wrong field value) before `limit`
+   * counts them.
+   */
+  *find(
+    phrase: string,
+    opts: { ignoreCase?: boolean; withText?: boolean; limit?: number; keep?: (latin1: string) => boolean } = {},
+  ) {
     if (phrase === "") throw new RangeError("The search phrase is empty");
     if (phrase.includes("\n")) throw new RangeError("A search phrase can't span lines");
     const query: Query = { text: Buffer.from(phrase, "utf8").toString("latin1"), ignoreCase: opts.ignoreCase ?? false };
@@ -258,6 +267,12 @@ export class Archive {
       if (left <= 0) return;
       const seg = this.segment(b);
       const hits = seg.search(query);
+      if (opts.keep) {
+        const matches = this.kept(seg, b, hits.lines, opts.keep, left);
+        left -= matches.length;
+        yield { count: matches.length, opened: hits.opened, matches };
+        continue;
+      }
       const lines = hits.lines.length > left ? hits.lines.slice(0, left) : hits.lines;
       left -= lines.length;
       const text = opts.withText ? seg.readLines(lines) : [];
@@ -267,6 +282,17 @@ export class Archive {
         matches: text.map((latin1, i): Match => ({ line: b.firstLine + lines[i], latin1 })),
       };
     }
+  }
+
+  private kept(seg: Segment, b: BlockRef, lines: number[], keep: (latin1: string) => boolean, limit: number): Match[] {
+    const matches: Match[] = [];
+    for (let at = 0; at < lines.length && matches.length < limit; at += KEEP_BATCH) {
+      const batch = lines.slice(at, at + KEEP_BATCH);
+      seg.readLines(batch).forEach((latin1, i) => {
+        if (matches.length < limit && keep(latin1)) matches.push({ line: b.firstLine + batch[i], latin1 });
+      });
+    }
+    return matches;
   }
 
   count(phrase: string, ignoreCase = false): number {

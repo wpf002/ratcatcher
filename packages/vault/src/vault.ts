@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import { performance } from "node:perf_hooks";
 import { Readable, Transform, Writable } from "node:stream";
 import { finished, pipeline } from "node:stream/promises";
@@ -8,7 +9,16 @@ import zlib from "node:zlib";
 import { Archive, pack, type Level, type PackResult, type SegmentInfo } from "@ratcatcher/engine";
 import type { VaultConfig } from "./config.ts";
 import { createExclusive } from "./exclusive.ts";
-import { type ArchiveMeta, archiveMetaSchema, type Baseline, cleanName, isArchiveId } from "./meta.ts";
+import { timeSpan } from "./line-filter.ts";
+import {
+  type ArchiveMeta,
+  archiveMetaSchema,
+  type Baseline,
+  cleanName,
+  DEFAULT_STREAM,
+  DEFAULT_TEAM,
+  isArchiveId,
+} from "./meta.ts";
 
 export type VaultErrorCode = "not_found" | "too_large" | "invalid";
 
@@ -92,6 +102,19 @@ async function packTimed(rawPath: string, ratPath: string, level: Level): Promis
   out.end();
   await finished(out);
   return { packed, packMs: performance.now() - started };
+}
+
+async function fileTimeSpan(rawPath: string): Promise<{ first: number; last: number } | null> {
+  const lines = readline.createInterface({
+    input: fs.createReadStream(rawPath, { encoding: "utf8", highWaterMark: READ_CHUNK }),
+    crlfDelay: Infinity,
+  });
+  let span: { first: number; last: number } | null = null;
+  for await (const line of lines) {
+    const found = timeSpan([line]);
+    if (found) span = span ? { first: Math.min(span.first, found.first), last: Math.max(span.last, found.last) } : found;
+  }
+  return span;
 }
 
 export type BackgroundErrorHandler = (err: unknown, context: { archiveId: string; task: string }) => void;
@@ -231,7 +254,10 @@ export class Vault {
    * Packs an upload and records it. gzip and zstd baselines are measured afterwards on the same bytes,
    * so the caller gets the archive as soon as it is packed and checked.
    */
-  async ingest(input: Readable, options: { name: string; level: Level }): Promise<ArchiveMeta> {
+  async ingest(
+    input: Readable,
+    options: { name: string; level: Level; stream?: string; team?: string },
+  ): Promise<ArchiveMeta> {
     const id = randomUUID();
     const rawPath = path.join(this.config.dataDir, INCOMING_DIR, `${id}.log`);
     const ratTmp = path.join(this.config.dataDir, INCOMING_DIR, `${id}.rat`);
@@ -252,6 +278,10 @@ export class Vault {
       const meta: ArchiveMeta = {
         id,
         name: cleanName(options.name),
+        stream: options.stream ?? DEFAULT_STREAM,
+        team: options.team ?? DEFAULT_TEAM,
+        firstAt: null,
+        lastAt: null,
         createdAt: new Date().toISOString(),
         level: options.level,
         rawBytes: packed.rawBytes,
@@ -263,7 +293,7 @@ export class Vault {
       fs.renameSync(ratTmp, this.pathFor(id, "rat"));
       this.writeMeta(meta);
       handedOff = true;
-      const job = this.measureBaselines(meta, rawPath).finally(() => {
+      const job = this.measureInBackground(meta, rawPath).finally(() => {
         this.measuring.delete(id);
         fs.rmSync(rawPath, { force: true });
       });
@@ -275,8 +305,10 @@ export class Vault {
     }
   }
 
-  private async measureBaselines(meta: ArchiveMeta, rawPath: string): Promise<void> {
+  private async measureInBackground(meta: ArchiveMeta, rawPath: string): Promise<void> {
     try {
+      // Untimed, but queued with the timed jobs so it never competes with one for the CPU.
+      const span = await this.timed(() => fileTimeSpan(rawPath));
       const gzip = await this.timed(() => timedBaseline(rawPath, zlib.createGzip({ level: GZIP_LEVEL })));
       const zstd = await this.timed(() =>
         timedBaseline(
@@ -286,7 +318,12 @@ export class Vault {
       );
       // The archive may have been deleted while this ran.
       if (!fs.existsSync(this.pathFor(meta.id, "json"))) return;
-      this.writeMeta({ ...meta, baselines: { gzip, zstd } });
+      this.writeMeta({
+        ...meta,
+        firstAt: span ? new Date(span.first).toISOString() : null,
+        lastAt: span ? new Date(span.last).toISOString() : null,
+        baselines: { gzip, zstd },
+      });
     } catch (err) {
       this.onBackgroundError(err, { archiveId: meta.id, task: "baselines" });
     }
