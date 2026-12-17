@@ -114,3 +114,23 @@ test("UUIDs shared across patterns are stored once and stay searchable", () => {
     }
   }
 });
+
+test("JSON logs with word values share a few patterns and search like grep", () => {
+  const r = rng(11);
+  const services = ["api", "checkout", "search", "auth"];
+  const users = ["alice", "bob", "carol", "dave", "erin"];
+  const lines = Array.from({ length: 4000 }, (_, i) =>
+    JSON.stringify({ level: i % 9 ? "info" : "error", service: services[r(4)], user: users[r(5)], msg: "request done", ms: r(900) }),
+  );
+  const raw = b(lines.join("\n") + "\n");
+  const data = encodeSegment(raw, "default", "structured");
+  const seg = new Segment(data, raw.length);
+  assert.ok(seg.decode().equals(raw));
+  assert.ok(seg.info().templates <= 4, `${seg.info().templates} patterns`);
+  for (const phrase of ['"service":"auth"', "carol", '"level":"error","service":"api"', "ALICE"]) {
+    for (const ignoreCase of [false, true]) {
+      const got = new Segment(data, raw.length).search({ text: phrase, ignoreCase }).lines;
+      assert.deepEqual(got, naive(raw, phrase, ignoreCase), phrase);
+    }
+  }
+});

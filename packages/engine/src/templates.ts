@@ -81,7 +81,27 @@ function inSpans(spans: number[], at: number): boolean {
   return false;
 }
 
-/** First guess: any word containing a digit, or inside a UUID, is a value. Everything else is fixed. */
+const QUOTE = 34;
+const COLON = 58;
+
+/**
+ * A one-word JSON string value (`"user":"alice"`). Words like these vary from line to line without
+ * a digit in them, and as fixed text every user or service name would start its own pattern.
+ * Logfmt's `user=alice` is left alone: on HealthApp it cost 8% because many `=` words are constant.
+ */
+function isFieldValue(line: string, start: number, end: number): boolean {
+  return (
+    line.charCodeAt(start - 1) === QUOTE &&
+    line.charCodeAt(start - 2) === COLON &&
+    line.charCodeAt(start - 3) === QUOTE &&
+    line.charCodeAt(end) === QUOTE
+  );
+}
+
+/**
+ * First guess: any word containing a digit, inside a UUID, or standing alone as a field's value is
+ * a value. Everything else is fixed.
+ */
 function skeleton(line: string): string | null {
   const spans = uuidSpans(line);
   let key = "";
@@ -97,7 +117,7 @@ function skeleton(line: string): string | null {
       if (c >= 48 && c <= 57) digit = true;
     } while (i < line.length && WORD[line.charCodeAt(i)] === kind);
     if (++tokens > MAX_TOKENS) return null;
-    if (digit || (kind === 1 && inSpans(spans, start))) {
+    if (digit || (kind === 1 && (inSpans(spans, start) || isFieldValue(line, start, i)))) {
       key += line.slice(copied, start) + SLOT;
       copied = i;
     }
@@ -112,7 +132,7 @@ function skeletonParts(line: string): Part[] {
   return tokenize(line).map((t) => {
     const start = at;
     at += t.text.length;
-    const value = t.word && (hasDigit(t.text) || inSpans(spans, start));
+    const value = t.word && (hasDigit(t.text) || inSpans(spans, start) || isFieldValue(line, start, at));
     return { word: t.word, text: value ? null : t.text };
   });
 }
